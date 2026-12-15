@@ -1,0 +1,101 @@
+Program = _{ SOI ~ Break? ~ TopStatement+ ~ EOI }
+
+TopStatement = _{ FunctionDefinition | GlobalDefinition }
+
+FunctionDefinition = { "function " ~ Identifier ~ ParamList? ~ Break ~ Statement* ~ "end" ~ Break }
+
+ParamList = _{ "(" ~ Params? ~ ")" }
+Params = { (Identifier ~ ",")* ~ Identifier }
+
+GlobalDefinition = { WordGlobalDefinition | ByteGlobalDefinition | StringGlobalDefinition }
+
+WordGlobalDefinition = _{ "global word " ~ Identifier ~ "=" ~ (Word | WordArray) ~ Break }
+
+ByteGlobalDefinition = _{ "global byte " ~ Identifier ~ "=" ~ (Byte | ByteArray) ~ Break }
+
+StringGlobalDefinition = _{ "global string " ~ Identifier ~ "=" ~ String ~ Break }
+
+Identifier = @{ !Keyword ~ (Alphabetic | Symbolic) ~ (Alphanumeric | Symbolic)* }
+
+Alphabetic = _{ 'a'..'z' | 'A'..'Z' }
+Alphanumeric = _{ Alphabetic | '0'..'9' }
+Symbolic = _{ ":" | "_" }
+
+Break = _{ ("\n" | ";")+ | EOI }
+
+WHITESPACE = _{ " " | "\t" | "\r" }
+
+WordArray = { "[" ~ (Word ~ ",")* ~ Word ~ ","? ~ "]" }
+ByteArray = { "[" ~ (Byte ~ ",")* ~ Byte ~ ","? ~ "]" }
+
+WordArrayElems = { "[" ~ (Word ~ ",")* ~ Word ~ ","? ~ "]" }
+ByteArrayElems = { "[" ~ (Byte ~ ",")* ~ Byte ~ ","? ~ "]" }
+
+WordArrayShort = { "[[" ~ Word ~ ";" ~ Word ~ "]]" }
+ByteArrayShort = { "[[" ~ Byte ~ ";" ~ Byte ~ "]]" }
+
+String = ${ "\"" ~ StringInner ~ "\"" }
+StringInner = @{ StringChar* }
+StringChar = {
+    !("\"" | "\\") ~ ANY
+    | "\\" ~ ("\"" | "\\" | "/" | "b" | "f" | "n" | "r" | "t")
+    | "\\" ~ ("u" ~ ASCII_HEX_DIGIT{4})
+}
+
+Byte = { UnsignedByte | SignedByte }
+UnsignedByte = { UnsignedByteDecimal | UnsignedByteHexadecimal | UnsignedByteBinary }
+UnsignedByteDecimal = @{ ("25" ~ '0'..'5') | ("2" ~ '0'..'4' ~ '0'..'9') | ("1" ~ ('0'..'9'){1,2}) | (('1'..'9')? ~ '0'..'9') }
+UnsignedByteHexadecimal = @{ "0x" ~ ('0'..'9' | 'a'..'f' | 'A'..'F'){1,2} }
+UnsignedByteBinary = @{ "0b" ~ ("0" | "1"){1,8} }
+
+SignedByte = { SignedByteDecimal | SignedByteHexadecimal | SignedByteBinary }
+SignedByteDecimal = _{ PositiveSignedByteDecimal | ("-" ~ NegativeSignedByteDecimal) }
+PositiveSignedByteDecimal = @{ ("12" ~ '0'..'7') | ("1" ~ '0'..'1' ~ '0'..'9') | (('1'..'9')? ~ '0'..'9') }
+NegativeSignedByteDecimal = @{ ("12" ~ '0'..'8') | ("1" ~ '0'..'1' ~ '0'..'9') | (('1'..'9')? ~ '0'..'9') }
+
+SignedByteHexadecimal = _{ "-"? ~ UnsignedByteHexadecimal }
+SignedByteBinary = _{ "-"? ~ UnsignedByteBinary }
+
+Word = { SignedWord | UnsignedWord }
+SignedWord = { "-" ~ UnsignedWord }
+UnsignedWord = { UnsignedWordDecimal | UnsignedWordHexadecimal | UnsignedWordBinary }
+UnsignedWordDecimal = @{ ( '1'..'9' ~ '0'..'9'{1,9} ) | '0'..'9' }
+UnsignedWordHexadecimal = @{ "0x" ~ ('0'..'9' | 'a'..'f' | 'A'..'F'){1,8} }
+UnsignedWordBinary = @{ "0b" ~ ("0" | "1"){1,32} }
+
+Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | Goto | Label | Return | FunctionCall }
+IfStatement = { "if " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
+WhileLoop = { "while " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
+ForLoop = { ForLoopInt | ForLoopArray }
+ForLoopInt = { "for " ~ Identifier ~ "from" ~ Expr ~ "to" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
+ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
+LetStatement = { "let " ~ TypedIdentifier ~ "=" ~ Expr ~ LetBlock? ~ Break }
+LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
+Assignment = { Identifier ~ AssignmentOperator ~ Expr ~ Break }
+Return = { "return " ~ Expr ~ Break }
+Goto = { "goto " ~ Identifier ~ Break }
+Label = { "label " ~ Identifier ~ Break }
+FunctionCall = { Identifier ~ "(" ~ Args? ~ ")" ~ Break }
+Args = _{ (Expr ~ ",")* ~ Expr }
+AssignmentOperator = { "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
+
+Expr = { BinaryExpr | UnaryExpr | Identifier | BooleanExpr | Term }
+BinaryExpr = { Term ~ (ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term }
+UnaryExpr = { UnaryOperator ~ Expr }
+Term = { Identifier | Word | ("(" ~ Expr ~ ")") }
+BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
+UnaryOperator = { "~" | "-" | "!" }
+
+BooleanExpr = { BinaryBooleanExpr | UnaryBooleanExpr | ChainBooleanExpr | AtomicBooleanExpr }
+BinaryBooleanExpr = { Term ~ BooleanOperator ~ Term }
+UnaryBooleanExpr = { "!" ~ AtomicBooleanExpr }
+ChainBooleanExpr = { AtomicBooleanExpr ~ ChainBooleanOperator ~ AtomicBooleanExpr }
+AtomicBooleanExpr = { BooleanLiteral | Identifier | ( "(" ~ BooleanExpr ~ ")" ) }
+BooleanLiteral = { "true" | "false" }
+BooleanOperator = { "<" | ">" | "<=" | ">=" | "==" | "!=" }
+ChainBooleanOperator = { "&&" | "||" }
+
+TypedIdentifier = { Type ~ Identifier }
+Type = { "reg byte" | "reg" | "ptr byte" | "ptr" }
+
+Keyword = { "reg" | "byte" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to" }

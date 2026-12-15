@@ -1,0 +1,147 @@
+#[derive(Clone, Debug, PartialEq)]
+pub struct Top {
+  pub text: Vec<Function>,
+  pub data: Vec<GlobalDef>
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Function {
+  pub name: Symbol,
+  pub args: Vec<Symbol>,
+  pub body: Vec<Statement>
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct GlobalDef {
+  pub name: Symbol,
+  pub gtype: GlobalType,
+  pub value: GlobalValue
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GlobalType {
+  Word,
+  Byte,
+  String
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum GlobalValue {
+  Word(Vec<Word>),
+  Byte(Vec<Byte>),
+  String(String)
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Statement {
+  If(BooleanExpr, Vec<Statement>),
+  While(BooleanExpr, Vec<Statement>),
+  ForInt(Symbol, Expr, Expr, Vec<Statement>),
+  ForArray(Symbol, Expr, Vec<Statement>),
+  Let(TypedSymbol, Expr),
+  LetBlock(TypedSymbol, Expr, Vec<Statement>),
+  Assignment(Symbol, AssignmentOperator, Expr),
+  Goto(Symbol),
+  Label(Symbol),
+  Return(Expr),
+  Call(Symbol, Vec<Expr>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum AssignmentOperator {
+  Eq,
+  Add,
+  Sub,
+  Mul,
+  Div,
+  LSh,
+  RSh,
+  Or,
+  And
+}
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Expr {
+  Binary(Box<Expr>, BinaryOperator, Box<Expr>),
+  Unary(UnaryOperator, Box<Expr>),
+  Boolean(BooleanExpr),
+  Ident(Symbol),
+  Word(Word),
+  Byte(Byte),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BinaryOperator {
+  Add,
+  Sub,
+  Mul,
+  Div,
+  Rem,
+  LSh,
+  RSh,
+  Or,
+  And,
+  Cmp(ComparisonOperator),
+  Chain(BooleanChainOperator),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum UnaryOperator {
+  Not,
+  Neg,
+  BNot
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum BooleanExpr {
+  Literal(bool),
+  Ident(Symbol),
+  Comparison(Box<Expr>, ComparisonOperator, Box<Expr>),
+  Chain(Box<BooleanExpr>, BooleanChainOperator, Box<BooleanExpr>),
+  Not(Box<BooleanExpr>)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ComparisonOperator {
+  Eq,
+  NEq,
+  Lt,
+  LEq,
+  Gt,
+  GEq
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BooleanChainOperator {
+  Or,
+  And
+}
+
+#[derive(Hash, Clone, Copy, Debug, PartialEq)]
+pub struct Symbol(pub usize);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TypedSymbol(pub Type, pub Symbol);
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Type {
+  RegWord,
+  RegByte,
+  PtrWord,
+  PtrByte
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Word {
+  Signed(i32),
+  Unsigned(u32)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Byte {
+  Signed(i8),
+  Unsigned(u8)
+}
+
+

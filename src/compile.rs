@@ -160,6 +160,165 @@ impl LowerState {
   }
 }
 
+pub fn compile(src: &str) -> String {
+  let mut result = Vec::new();
+  let (data, text) = lower(src);
+  result.push(String::from(".data"));
+  for dt in data {
+    match dt {
+      Directive::Word(Symbol(n), words) => {
+        let ws: String = words.iter().map(|x| x.to_string()).collect::<Vec<String>>().join(", ");
+        result.push(format!("linv.label{}: .word {}", n, ws));
+      }
+      Directive::Byte(Symbol(n), bytes) => {
+        let bs: String = bytes.iter().map(|x| x.to_string()).collect::<Vec<String>>().join(", ");
+        result.push(format!("linv.label{}: .byte {}", n, bs));
+      }
+      Directive::String(Symbol(n), string) => {
+        result.push(format!("linv.label{}: .string {:?}", n, string));
+      }
+    }
+  }
+  for tx in text {
+    let cr = compile_reg;
+    match tx {
+      Instruction::Label(Symbol(n)) => {
+        result.push(format!("linv.label{}:", n));
+      }
+      Instruction::Add(rd, rs1, rs2) => {
+        result.push(format!("  add {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::AddI(rd, rs, w) => {
+        result.push(format!("  addi {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      Instruction::And(rd, rs1, rs2) => {
+        result.push(format!("  and {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::AndI(rd, rs, w) => {
+        result.push(format!("  andi {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      Instruction::AUIPC(rd, w) => {
+        result.push(format!("  auipc {}, {}", cr(rd), w));
+      }
+      Instruction::BEq(rs1, rs2, Symbol(n)) => {
+        result.push(format!("  beq {}, {}, label{}", cr(rs1), cr(rs2), n));
+      }
+      Instruction::BNe(rs1, rs2, Symbol(n)) => {
+        result.push(format!("  bne {}, {}, label{}", cr(rs1), cr(rs2), n));
+      }
+      Instruction::BLt(rs1, rs2, Symbol(n)) => {
+        result.push(format!("  blt {}, {}, label{}", cr(rs1), cr(rs2), n));
+      }
+      Instruction::BGe(rs1, rs2, Symbol(n)) => {
+        result.push(format!("  bge {}, {}, label{}", cr(rs1), cr(rs2), n));
+      }
+      Instruction::Div(rd, rs1, rs2) => {
+        result.push(format!("  div {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::ECall=> {
+        result.push(format!("  ecall"));
+      }
+      Instruction::JAL(rd, Symbol(n)) => {
+        result.push(format!("  jal {}, label{}", cr(rd), n));
+      }
+      Instruction::JALR(rd, rs, w) => {
+        result.push(format!("  jal {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      Instruction::LA(rd, Symbol(n)) => {
+        result.push(format!("  la {}, label{}", cr(rd), n));
+      }
+      Instruction::LUI(rd, w) => {
+        result.push(format!("  lui {}, {}", cr(rd), w));
+      }
+      Instruction::LW(rd, rs, w) => {
+        result.push(format!("  lw {}, {}({})", cr(rd), w, cr(rs)));
+      }
+      Instruction::Mul(rd, rs1, rs2) => {
+        result.push(format!("  mul {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::Or(rd, rs1, rs2) => {
+        result.push(format!("  or {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::OrI(rd, rs, w) => {
+        result.push(format!("  ori {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      Instruction::Rem(rd, rs1, rs2) => {
+        result.push(format!("  rem {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::SW(rd, rs, w) => {
+        result.push(format!("  lw {}, {}({})", cr(rd), w, cr(rs)));
+      }
+      Instruction::SLL(rd, rs1, rs2) => {
+        result.push(format!("  sll {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::SLLI(rd, rs, w) => {
+        result.push(format!("  slli {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      Instruction::SLT(rd, rs1, rs2) => {
+        result.push(format!("  slt {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::SLTI(rd, rs, w) => {
+        result.push(format!("  slti {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      Instruction::SRA(rd, rs1, rs2) => {
+        result.push(format!("  sra {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::SRAI(rd, rs, w) => {
+        result.push(format!("  srai {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      Instruction::Sub(rd, rs1, rs2) => {
+        result.push(format!("  sub {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::XOr(rd, rs1, rs2) => {
+        result.push(format!("  xor {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
+      }
+      Instruction::XOrI(rd, rs, w) => {
+        result.push(format!("  xori {}, {}, {}", cr(rd), cr(rs), w));
+      }
+      _ => todo!()
+    }
+  }
+  return result.join("\n");
+}
+
+fn compile_reg(reg: Register) -> &'static str {
+  use Register::*;
+  match reg {
+    Zero => "zero",
+    RA => "ra",
+    SP => "sp",
+    GP => "gp",
+    TP => "tp",
+    A0 => "a0",
+    A1 => "a1",
+    A2 => "a2",
+    A3 => "a3",
+    A4 => "a4",
+    A5 => "a5",
+    A6 => "a6",
+    A7 => "a7",
+    T0 => "t0",
+    T1 => "t1",
+    T2 => "t2",
+    T3 => "t3",
+    T4 => "t4",
+    T5 => "t5",
+    T6 => "t6",
+    S0 => "s0",
+    S1 => "s1",
+    S2 => "s2",
+    S3 => "s3",
+    S4 => "s4",
+    S5 => "s5",
+    S6 => "s6",
+    S7 => "s7",
+    S8 => "s8",
+    S9 => "s9",
+    S10 => "s10",
+    S11 => "s11",
+  }
+}
+
 pub fn lower(src: &str) -> (Vec<Directive>, Vec<Instruction>) {
   use Register::*;
   let (ast, symbol_map) = parse(src).unwrap(); 
@@ -212,15 +371,23 @@ pub fn lower(src: &str) -> (Vec<Directive>, Vec<Instruction>) {
   for function in text {
     let mut vars = variables.clone();
     let treg = temp_registers.clone();
-    let sreg = saved_registers.clone();
+    let mut sreg = saved_registers.clone();
     let name = function.name;
     let args = function.args;
     let body = function.body;
     let mut areg = vec![A7,A6,A5,A4,A3,A2,A1,A0];
     let saved = function.saved.clone();
 
+    let mut saved_args = Instructions::new();
     for arg in args {
-      vars.insert(arg, Var::LocalReg(areg.pop().unwrap()));
+      let ax = areg.pop().unwrap();
+      if saved.get(&arg).cloned().unwrap_or(false) {
+        let sx = sreg.pop().unwrap();
+        vars.insert(arg, Var::LocalReg(sx));
+        saved_args.push(Instruction::Add(sx, ax, Zero));
+      } else {
+        vars.insert(arg, Var::LocalReg(ax));
+      }
     }
 
     let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, symbol_n, 0, 0, saved), body);
@@ -233,6 +400,7 @@ pub fn lower(src: &str) -> (Vec<Directive>, Vec<Instruction>) {
       let sx = saved_registers[11-i];
       instructions.push(Instruction::SW(sx, SP, i16::try_from(4 * (i+1)).unwrap()));
     }
+    instructions.append(saved_args);
     instructions.append(lbody);
   }
 
@@ -387,58 +555,134 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
         }
       }
       Statement::Assignment(name, AssignmentOperator::Eq, Expr::Binary(lhs, op, rhs)) => {
-        let (Expr::Ident(p), Expr::Ident(q)) = (*lhs.clone(), *rhs.clone()) else {panic!("lowering failed: {:?}, {:?}", *lhs, *rhs)};
-        let nx = ls.variables.get(&name).cloned().unwrap();
-        let px = ls.variables.get(&p).cloned().unwrap();
-        let qx = ls.variables.get(&q).cloned().unwrap();
-        let instruction_fn = match op {
-          BinaryOperator::Add => |rd,rs1,rs2| Instruction::Add(rd, rs1, rs2),
-          BinaryOperator::Sub => |rd,rs1,rs2| Instruction::Sub(rd, rs1, rs2),
-          BinaryOperator::Mul => |rd,rs1,rs2| Instruction::Mul(rd, rs1, rs2),
-          BinaryOperator::Div => |rd,rs1,rs2| Instruction::Div(rd, rs1, rs2),
-          BinaryOperator::LSh => |rd,rs1,rs2| Instruction::SLL(rd, rs1, rs2),
-          BinaryOperator::RSh => |rd,rs1,rs2| Instruction::SRA(rd, rs1, rs2),
-          BinaryOperator::Or  => |rd,rs1,rs2| Instruction::Or(rd, rs1, rs2),
-          BinaryOperator::And => |rd,rs1,rs2| Instruction::And(rd, rs1, rs2),
-          BinaryOperator::Cmp(ComparisonOperator::Lt) => |rd,rs1,rs2| Instruction::SLT(rd, rs1, rs2),
-          BinaryOperator::Cmp(ComparisonOperator::Gt) => |rd,rs1,rs2| Instruction::SLT(rd, rs2, rs1),
-          _ => todo!()
-        };
-        match (nx, px, qx) {
-          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
-            result.push(instruction_fn(rd, rs1, rs2));
-          }
-          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::Global) => {
-            result.push(Instruction::LA(rd, q));
-            result.push(Instruction::LW(rd, rd, 0));
-            result.push(instruction_fn(rd, rs1, rd));
-          }
-          (Var::LocalReg(rd), Var::Global, Var::LocalReg(rs2)) => {
-            result.push(Instruction::LA(rd, p));
-            result.push(Instruction::LW(rd, rd, 0));
-            result.push(instruction_fn(rd, rd, rs2));
-          }
-          (Var::LocalReg(rd), Var::Global, Var::Global) => {
-            if let Some(reg) = ls.peek_register() {
-              result.push(Instruction::LA(rd, p));
-              result.push(Instruction::LA(reg, q));
+        if let (Expr::Ident(p), Expr::Ident(q)) = (*lhs.clone(), *rhs.clone()) {
+          let nx = ls.variables.get(&name).cloned().unwrap();
+          let px = ls.variables.get(&p).cloned().unwrap();
+          let qx = ls.variables.get(&q).cloned().unwrap();
+          let instruction_fn = match op {
+            BinaryOperator::Add => |rd,rs1,rs2| Instruction::Add(rd, rs1, rs2),
+            BinaryOperator::Sub => |rd,rs1,rs2| Instruction::Sub(rd, rs1, rs2),
+            BinaryOperator::Mul => |rd,rs1,rs2| Instruction::Mul(rd, rs1, rs2),
+            BinaryOperator::Div => |rd,rs1,rs2| Instruction::Div(rd, rs1, rs2),
+            BinaryOperator::LSh => |rd,rs1,rs2| Instruction::SLL(rd, rs1, rs2),
+            BinaryOperator::RSh => |rd,rs1,rs2| Instruction::SRA(rd, rs1, rs2),
+            BinaryOperator::Or  => |rd,rs1,rs2| Instruction::Or(rd, rs1, rs2),
+            BinaryOperator::And => |rd,rs1,rs2| Instruction::And(rd, rs1, rs2),
+            BinaryOperator::Cmp(ComparisonOperator::Lt) => |rd,rs1,rs2| Instruction::SLT(rd, rs1, rs2),
+            BinaryOperator::Cmp(ComparisonOperator::Gt) => |rd,rs1,rs2| Instruction::SLT(rd, rs2, rs1),
+            _ => todo!()
+          };
+          match (nx, px, qx) {
+            (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+              result.push(instruction_fn(rd, rs1, rs2));
+            }
+            (Var::LocalReg(rd), Var::LocalReg(rs1), Var::Global) => {
+              result.push(Instruction::LA(rd, q));
               result.push(Instruction::LW(rd, rd, 0));
-              result.push(Instruction::LW(reg, reg, 0));
-              result.push(instruction_fn(rd, rd, reg));
+              result.push(instruction_fn(rd, rs1, rd));
+            }
+            (Var::LocalReg(rd), Var::Global, Var::LocalReg(rs2)) => {
+              result.push(Instruction::LA(rd, p));
+              result.push(Instruction::LW(rd, rd, 0));
+              result.push(instruction_fn(rd, rd, rs2));
+            }
+            (Var::LocalReg(rd), Var::Global, Var::Global) => {
+              if let Some(reg) = ls.peek_register() {
+                result.push(Instruction::LA(rd, p));
+                result.push(Instruction::LA(reg, q));
+                result.push(Instruction::LW(rd, rd, 0));
+                result.push(Instruction::LW(reg, reg, 0));
+                result.push(instruction_fn(rd, rd, reg));
+              } else {
+                result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+                result.push(Instruction::SW(Register::T0, Register::SP, 0));
+                result.push(Instruction::LA(rd, p));
+                result.push(Instruction::LA(Register::T0, q));
+                result.push(Instruction::LW(rd, rd, 0));
+                result.push(Instruction::LW(Register::T0, Register::T0, 0));
+                result.push(instruction_fn(rd, rd, Register::T0));
+                result.push(Instruction::LW(Register::T0, Register::SP, 0));
+                result.push(Instruction::AddI(Register::SP, Register::SP, 4));
+              }
+            }
+            _ => {
+              todo!();
+            }
+          }
+        } else if let (Expr::Ident(p), Expr::Word(Word::Signed(w))) = (*lhs.clone(), *rhs.clone()) {
+          let nx = ls.variables.get(&name).cloned().unwrap();
+          let px = ls.variables.get(&p).cloned().unwrap();
+          let ww = i16::try_from(w).unwrap();
+          let instruction_fn_x = match op {
+            BinaryOperator::Add => |rd,rs1,wx: i16| Instruction::AddI(rd, rs1, wx),
+            BinaryOperator::Sub => |rd,rs1,wx: i16| Instruction::AddI(rd, rs1, -wx),
+            BinaryOperator::LSh => |rd,rs1,wx: i16| Instruction::SLLI(rd, rs1, u8::try_from(wx).unwrap()),
+            BinaryOperator::RSh => |rd,rs1,wx: i16| Instruction::SRAI(rd, rs1, u8::try_from(wx).unwrap()),
+            BinaryOperator::Or  => |rd,rs1,wx: i16| Instruction::OrI(rd, rs1, wx),
+            BinaryOperator::And => |rd,rs1,wx: i16| Instruction::AndI(rd, rs1, wx),
+            BinaryOperator::Cmp(ComparisonOperator::Lt) => |rd,rs1,wx:i16| Instruction::SLTI(rd, rs1, wx),
+            _ => todo!()
+          };
+          let instruction_fn = |rd, rs| instruction_fn_x(rd,rs,ww);
+          match (nx, px) {
+            (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
+              result.push(instruction_fn(rd, rs1));
+            }
+            (Var::LocalReg(rd), Var::Global) => {
+              result.push(Instruction::LA(rd, p));
+              result.push(Instruction::LW(rd, rd, 0));
+              result.push(instruction_fn(rd, rd));
+            }
+            _ => {
+              todo!();
+            }
+          }
+        } 
+      }
+
+      Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(r)) => {
+        let reg = match r {
+          0 => Register::A0,
+          1 => Register::A1,
+          2 => Register::A2,
+          3 => Register::A3,
+          4 => Register::A4,
+          5 => Register::A5,
+          6 => Register::A6,
+          7 => Register::A7,
+          _ => unreachable!()
+        };
+        match ls.variables.get(&name).cloned().expect("variable undefined") {
+          Var::LocalReg(rd) => {
+            result.push(Instruction::Add(rd, reg, Register::Zero));
+          }
+          Var::LocalPtrOffset(ptr,offset) => {
+            if let Some(rd) = ls.peek_register() {
+              result.push(Instruction::LA(rd, ptr));
+              result.push(Instruction::SW(reg, rd, offset));
             } else {
               result.push(Instruction::AddI(Register::SP, Register::SP, -4));
               result.push(Instruction::SW(Register::T0, Register::SP, 0));
-              result.push(Instruction::LA(rd, p));
-              result.push(Instruction::LA(Register::T0, q));
-              result.push(Instruction::LW(rd, rd, 0));
-              result.push(Instruction::LW(Register::T0, Register::T0, 0));
-              result.push(instruction_fn(rd, rd, Register::T0));
+              result.push(Instruction::LA(Register::T0, ptr));
+              result.push(Instruction::SW(reg, Register::T0, offset));
               result.push(Instruction::LW(Register::T0, Register::SP, 0));
               result.push(Instruction::AddI(Register::SP, Register::SP, 4));
             }
           }
+          Var::Global => {
+            if let Some(rd) = ls.peek_register() {
+              result.push(Instruction::LA(rd, name));
+              result.push(Instruction::SW(reg, rd, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(reg, Register::T0, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+            }
+          }
           _ => {
-            todo!();
+            panic!("cannot compile with generic pointer expression at this moment");
           }
         }
       }

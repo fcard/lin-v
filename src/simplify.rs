@@ -72,23 +72,28 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
     }
     Statement::ForInt(name, from, to, mut body) => {
       let mut new_stmt = Vec::new();
-      let start = Symbol(sn);
-      let end = Symbol(sn+1);
-      let from_reg = Symbol(sn+2);
-      let to_reg = Symbol(sn+3);
-      let (mut from_stmt, n) = simplify_expr_with_reg(from_reg, from, sn+4);
+      let to_reg = Symbol(sn);
+      let start = Symbol(sn+1);
+      let end = Symbol(sn+2);
+      let (mut from_stmt, n) = simplify_expr_with_reg(name, from, sn+3);
       let (mut to_stmt, n) = simplify_expr_with_reg(to_reg, to, n);
-      body.push(Statement::Assignment(from_reg,
+      body.push(Statement::Assignment(name,
         AssignmentOperator::Eq,
-        Expr::Binary(Box::new(Expr::Ident(from_reg)),
+        Expr::Binary(Box::new(Expr::Ident(name)),
                      BinaryOperator::Add,
                      Box::new(Expr::Word(Word::Signed(1))))));
+      new_stmt.push(Statement::LetTemp(name));
+      new_stmt.push(Statement::LetTemp(to_reg));
       new_stmt.append(&mut from_stmt);
       new_stmt.append(&mut to_stmt);
+      new_stmt.push(Statement::Label(start));
       new_stmt.push(Statement::While(
-        BooleanExpr::Comparison(Box::new(Expr::Ident(from_reg)),
+        BooleanExpr::Comparison(Box::new(Expr::Ident(name)),
                                 ComparisonOperator::LEq,
                                 Box::new(Expr::Ident(to_reg))), body));
+      new_stmt.push(Statement::Label(end));
+      new_stmt.push(Statement::Unlet(name));
+      new_stmt.push(Statement::Unlet(to_reg));
       return simplify_body(new_stmt, n);
     }
     Statement::Let(name, value) => {
@@ -102,6 +107,21 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
     Statement::Assignment(name, AssignmentOperator::Eq, value) => {
       let (expr_stmt, n) = simplify_expr_with_reg(name, value, sn);
       return (expr_stmt, n);
+    }
+    Statement::Assignment(name, op, value) => {
+      let binop = match op {
+        AssignmentOperator::Add => BinaryOperator::Add,
+        AssignmentOperator::Sub => BinaryOperator::Sub,
+        AssignmentOperator::Mul => BinaryOperator::Mul,
+        AssignmentOperator::Div => BinaryOperator::Div,
+        AssignmentOperator::LSh => BinaryOperator::LSh,
+        AssignmentOperator::RSh => BinaryOperator::RSh,
+        AssignmentOperator::Or  => BinaryOperator::Or,
+        AssignmentOperator::And => BinaryOperator::And,
+        _ => unreachable!()
+      };
+      let v = Expr::Binary(Box::new(Expr::Ident(name)), binop, Box::new(value));
+      return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], sn);
     }
     Statement::Return(value) => {
       let (expr, mut expr_stmt, n) = simplify_expr(value, sn);
@@ -391,6 +411,11 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, sn: usize) -> (Vec<Statement>
           return (x,y);
         }
       }
+    }
+    Expr::Call(fname, args) => {
+      let (mut stmt, n) = simplify_body(vec![Statement::Call(fname, args)], sn);
+      stmt.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
+      return (stmt, n);
     }
     a => {
       return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);

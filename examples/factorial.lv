@@ -1,0 +1,13 @@
+function main
+  let reg result = factorial(10)
+  @print(result)
+end
+
+function factorial(n)
+  let reg result = 1
+  for i fomr 1 to n
+    result *= i
+  end
+  return result
+end
+

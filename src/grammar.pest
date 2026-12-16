@@ -1,4 +1,4 @@
-Program = _{ SOI ~ Break? ~ TopStatement+ ~ EOI }
+Program = _{ SOI ~ Break? ~ TopStatement+ ~ Break? ~ EOI }
 
 TopStatement = _{ FunctionDefinition | GlobalDefinition }
 
@@ -21,7 +21,7 @@ Alphabetic = _{ 'a'..'z' | 'A'..'Z' }
 Alphanumeric = _{ Alphabetic | '0'..'9' }
 Symbolic = _{ ":" | "_" }
 
-Break = _{ ("\n" | ";")+ | EOI }
+Break = _{ ("\r\n" | "\n" | ";")+ | EOI }
 
 WHITESPACE = _{ " " | "\t" | "\r" }
 
@@ -82,9 +82,10 @@ AssignmentOperator = { "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | 
 Expr = { BinaryExpr | UnaryExpr | Identifier | BooleanExpr | Term }
 BinaryExpr = { Term ~ (ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term }
 UnaryExpr = { UnaryOperator ~ Expr }
-Term = { Identifier | Word | ("(" ~ Expr ~ ")") }
+Term = { FunctionCallExpr | Identifier | Word | ("(" ~ Expr ~ ")") }
 BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
 UnaryOperator = { "~" | "-" | "!" }
+FunctionCallExpr = { Identifier ~ "(" ~ Args? ~ ")" }
 
 BooleanExpr = { BinaryBooleanExpr | UnaryBooleanExpr | ChainBooleanExpr | AtomicBooleanExpr }
 BinaryBooleanExpr = { Term ~ BooleanOperator ~ Term }
@@ -92,7 +93,7 @@ UnaryBooleanExpr = { "!" ~ AtomicBooleanExpr }
 ChainBooleanExpr = { AtomicBooleanExpr ~ ChainBooleanOperator ~ AtomicBooleanExpr }
 AtomicBooleanExpr = { BooleanLiteral | Identifier | ( "(" ~ BooleanExpr ~ ")" ) }
 BooleanLiteral = { "true" | "false" }
-BooleanOperator = { "<" | ">" | "<=" | ">=" | "==" | "!=" }
+BooleanOperator = { "<=" | ">=" | "<" | ">" | "==" | "!=" }
 ChainBooleanOperator = { "&&" | "||" }
 
 TypedIdentifier = { Type ~ Identifier }

@@ -1,0 +1,58 @@
+global word ARRAY = [0,7,3,5,4,8,1,9,2,6]
+global word BUFFER = [0,0,0,0,0,0,0,0,0,0]
+
+function main
+  mergesort(&ARRAY, 10)
+  for i from 0 to 9
+    @print(ARRAY[i])
+  end
+end
+
+function mergesort(array, n)
+  margesort:aux(array, 0, n)
+end
+
+function mergesort:aux(array, start, fin)
+  if (fin - start) <= 1
+    return
+  end
+  
+  let reg mid = (start + fin) >> 1
+  mergesort:aux(array, start, mid)
+  mergesort:aux(array, mid, fin)
+  merge(array, start, mid, fin)
+end
+
+function merge(array, start, mid, end)
+  let reg i = 0
+  let reg j = mid
+  let reg k = 0
+
+  while (i < mid) && (j < fin)
+    if array[i] < array[j]
+      BUFFER[k] = array[i]
+      i += 1
+    else
+      BUFFER[k] = array[j]
+      j += 1
+    end
+    k += 1
+  end
+
+  while i < mid
+    BUFFER[k] = array[i]
+    i += 1
+    k += 1
+  end
+
+  while j < fin
+    BUFFER[k] = array[j]
+    j += 1
+    k += 1
+  end
+
+  while k > 0
+    array[k-1] = BUFFER[k-1]
+    k -= 1
+  end
+end

@@ -317,6 +317,15 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, 
 fn build_ast_from_term(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> Expr {
   let expair = pairs.next().unwrap();
   match expair.as_rule() {
+    Rule::FunctionCallExpr => {
+      let mut func = expair.into_inner();
+      let name = get_symbol(func.next().unwrap().as_str().to_string(), symbol_map);
+      let mut args = Vec::new();
+      while let Some(arg) = func.next() {
+        args.push(build_ast_from_expr(arg.into_inner(), symbol_map));
+      }
+      return Expr::Call(name, args);
+    }
     Rule::Identifier => {
       let name = get_symbol(expair.as_str().to_string(), symbol_map);
       return Expr::Ident(name);

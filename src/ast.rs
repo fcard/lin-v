@@ -74,6 +74,8 @@ pub enum Expr {
   Ident(Symbol),
   Word(Word),
   Byte(Byte),
+  Call(Symbol, Vec<Expr>),
+  Ret(usize),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

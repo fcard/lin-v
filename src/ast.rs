@@ -50,7 +50,15 @@ pub enum Statement {
   Label(Symbol),
   Return(Expr),
   Call(Symbol, Vec<Expr>),
+  System(SystemFunction, Vec<Expr>),
 }
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SystemFunction {
+  Print,
+  Exit,
+}
+
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum AssignmentOperator {

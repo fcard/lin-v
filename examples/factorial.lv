@@ -1,11 +1,12 @@
 function main
   let reg result = factorial(10)
   @print(result)
+  @exit()
 end
 
 function factorial(n)
   let reg result = 1
-  for i fomr 1 to n
+  for i from 1 to n
     result *= i
   end
   return result

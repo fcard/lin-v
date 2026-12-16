@@ -144,6 +144,22 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
       }
       return (new_stmt, sn);
     }
+    Statement::System(name, args) => {
+      let mut new_stmt = Vec::new();
+      let mut new_expr = Vec::new();
+      let pn = sn;
+      for arg in args {
+        let (expr, mut expr_stmt, n) = simplify_expr(arg, sn);
+        new_stmt.append(&mut expr_stmt);
+        new_expr.push(expr);
+        sn = n;
+      }
+      new_stmt.push(Statement::System(name, new_expr));
+      for i in pn..sn {
+        new_stmt.push(Statement::Unlet(Symbol(i)));
+      }
+      return (new_stmt, sn);
+    }
     a => {
       return (vec![a], sn);
     }

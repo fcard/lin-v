@@ -179,6 +179,7 @@ pub fn compile(src: &str) -> String {
       }
     }
   }
+  result.push(String::from(".text"));
   for tx in text {
     let cr = compile_reg;
     match tx {
@@ -744,6 +745,40 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
           }
         }
         result.push(Instruction::JAL(Register::RA, name));
+      }
+
+      Statement::System(name, args) => {
+        use Register::*;
+        let mut areg = vec![A6, A5, A4, A3, A2, A1, A0];
+        let mut itargs = args.into_iter();
+        while let Some(Expr::Ident(p)) = itargs.next() {
+          let ax = areg.pop().unwrap();
+          match ls.variables.get(&p).cloned().unwrap() {
+            Var::LocalReg(reg) => {
+              result.push(Instruction::Add(ax, reg, Register::Zero));
+            }
+            Var::Global => {
+              result.push(Instruction::LA(ax, p));
+              result.push(Instruction::LW(ax, ax, 0));
+            }
+            Var::LocalPtrOffset(ptr, offset) => {
+              result.push(Instruction::LA(ax, ptr));
+              result.push(Instruction::LW(ax, ax, offset));
+            }
+            _ => {
+              panic!("cannot compile with generic pointer expression at this moment");
+            }
+          }
+        }
+        match name {
+          SystemFunction::Print => {
+            result.push(Instruction::AddI(A7, Zero, 1));
+          }
+          SystemFunction::Exit => {
+            result.push(Instruction::AddI(A7, Zero, 10));
+          }
+        }
+        result.push(Instruction::ECall);
       }
 
       Statement::Label(p) => {

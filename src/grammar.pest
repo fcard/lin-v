@@ -63,7 +63,7 @@ UnsignedWordDecimal = @{ ( '1'..'9' ~ '0'..'9'{1,9} ) | '0'..'9' }
 UnsignedWordHexadecimal = @{ "0x" ~ ('0'..'9' | 'a'..'f' | 'A'..'F'){1,8} }
 UnsignedWordBinary = @{ "0b" ~ ("0" | "1"){1,32} }
 
-Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | Goto | Label | Return | FunctionCall }
+Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | Goto | Label | Return | FunctionCall | SystemCall }
 IfStatement = { "if " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
 WhileLoop = { "while " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
 ForLoop = { ForLoopInt | ForLoopArray }
@@ -76,16 +76,18 @@ Return = { "return " ~ Expr ~ Break }
 Goto = { "goto " ~ Identifier ~ Break }
 Label = { "label " ~ Identifier ~ Break }
 FunctionCall = { Identifier ~ "(" ~ Args? ~ ")" ~ Break }
+SystemCall = { "@" ~ Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = { "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 
-Expr = { BinaryExpr | UnaryExpr | Identifier | BooleanExpr | Term }
-BinaryExpr = { Term ~ (ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term }
+Expr = { StartsWithTerm | UnaryExpr | Identifier | BooleanExpr }
+StartsWithTerm = { Term ~ ((ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term)? }
 UnaryExpr = { UnaryOperator ~ Expr }
-Term = { FunctionCallExpr | Identifier | Word | ("(" ~ Expr ~ ")") }
+Term = { IdentifierOrFunctionCall | Word | ("(" ~ Expr ~ ")") }
 BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
 UnaryOperator = { "~" | "-" | "!" }
-FunctionCallExpr = { Identifier ~ "(" ~ Args? ~ ")" }
+IdentifierOrFunctionCall = { Identifier ~ FunctionArgs? }
+FunctionArgs = { "(" ~ Args? ~ ")" }
 
 BooleanExpr = { BinaryBooleanExpr | UnaryBooleanExpr | ChainBooleanExpr | AtomicBooleanExpr }
 BinaryBooleanExpr = { Term ~ BooleanOperator ~ Term }

@@ -56,7 +56,7 @@ pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usi
         for param in params {
           find_saved_in_expr(param, saved);
         }
-        for i in 0..params.len().max(saved.args.len()) {
+        for i in 0..params.len().min(saved.args.len()) {
           let arg = saved.args[i];
           if let Some(si) = saved.map.get_mut(&arg) {
             let mut sip = si.last_mut().unwrap();
@@ -68,6 +68,18 @@ pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usi
             if !sip.param {
               sip.marked = true;
             }
+          }
+        }
+      }
+      Statement::System(name, params) => {
+        for param in params {
+          find_saved_in_expr(param, saved);
+        }
+        for i in 0..params.len().min(saved.args.len()) {
+          let arg = saved.args[i];
+          if let Some(si) = saved.map.get_mut(&arg) {
+            let mut sip = si.last_mut().unwrap();
+            sip.marked = true;
           }
         }
       }

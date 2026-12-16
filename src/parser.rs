@@ -253,6 +253,21 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
       return Statement::Call(name, args);
     }
 
+    Rule::SystemCall => {
+      let mut stmt = npair.into_inner();
+      let name = stmt.next().unwrap();
+      let sname = match name.as_str() {
+        "print" => SystemFunction::Print,
+        "exit" => SystemFunction::Exit,
+        _ => panic!("invalid system function name")
+      };
+      let mut args = Vec::new();
+      while let Some(arg) = stmt.next() {
+        args.push(build_ast_from_expr(arg.into_inner(), symbol_map));
+      }
+      return Statement::System(sname, args);
+    }
+
     _ => unreachable!()
   }
 }
@@ -264,35 +279,36 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, 
       let name = get_symbol(expair.as_str().to_string(), symbol_map);
       return Expr::Ident(name);
     }
-    Rule::Term => {
-      return build_ast_from_term(expair.into_inner(), symbol_map);
-    }
-    Rule::BinaryExpr => {
+    Rule::StartsWithTerm => {
       let mut expr = expair.into_inner();
       let lhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
-      let bop = expr.next().unwrap();
-      let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
-      let op = match bop.as_str() {
-        "+" => BinaryOperator::Add,
-        "-" => BinaryOperator::Sub,
-        "*" => BinaryOperator::Mul,
-        "/" => BinaryOperator::Div,
-        "%" => BinaryOperator::Rem,
-        "<<" => BinaryOperator::LSh,
-        ">>" => BinaryOperator::RSh,
-        "|" => BinaryOperator::Or,
-        "&" => BinaryOperator::And,
-        "==" => BinaryOperator::Cmp(ComparisonOperator::Eq),
-        "!=" => BinaryOperator::Cmp(ComparisonOperator::NEq),
-        "<" => BinaryOperator::Cmp(ComparisonOperator::Lt),
-        "<=" => BinaryOperator::Cmp(ComparisonOperator::LEq),
-        ">" => BinaryOperator::Cmp(ComparisonOperator::Gt),
-        ">=" => BinaryOperator::Cmp(ComparisonOperator::GEq),
-        "||" => BinaryOperator::Chain(BooleanChainOperator::Or),
-        "&&" => BinaryOperator::Chain(BooleanChainOperator::And),
-         _ => unreachable!()
-      };
-      return Expr::Binary(Box::new(lhs), op, Box::new(rhs));
+      if !expr.is_empty() {
+        let bop = expr.next().unwrap();
+        let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
+        let op = match bop.as_str() {
+          "+" => BinaryOperator::Add,
+          "-" => BinaryOperator::Sub,
+          "*" => BinaryOperator::Mul,
+          "/" => BinaryOperator::Div,
+          "%" => BinaryOperator::Rem,
+          "<<" => BinaryOperator::LSh,
+          ">>" => BinaryOperator::RSh,
+          "|" => BinaryOperator::Or,
+          "&" => BinaryOperator::And,
+          "==" => BinaryOperator::Cmp(ComparisonOperator::Eq),
+          "!=" => BinaryOperator::Cmp(ComparisonOperator::NEq),
+          "<" => BinaryOperator::Cmp(ComparisonOperator::Lt),
+          "<=" => BinaryOperator::Cmp(ComparisonOperator::LEq),
+          ">" => BinaryOperator::Cmp(ComparisonOperator::Gt),
+          ">=" => BinaryOperator::Cmp(ComparisonOperator::GEq),
+          "||" => BinaryOperator::Chain(BooleanChainOperator::Or),
+          "&&" => BinaryOperator::Chain(BooleanChainOperator::And),
+           _ => unreachable!()
+        };
+        return Expr::Binary(Box::new(lhs), op, Box::new(rhs));
+      } else {
+        return lhs;
+      }
     }
     Rule::UnaryExpr => {
       let mut expr = expair.into_inner();
@@ -317,18 +333,18 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, 
 fn build_ast_from_term(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> Expr {
   let expair = pairs.next().unwrap();
   match expair.as_rule() {
-    Rule::FunctionCallExpr => {
+    Rule::IdentifierOrFunctionCall => {
       let mut func = expair.into_inner();
       let name = get_symbol(func.next().unwrap().as_str().to_string(), symbol_map);
       let mut args = Vec::new();
-      while let Some(arg) = func.next() {
-        args.push(build_ast_from_expr(arg.into_inner(), symbol_map));
+      if let Some(mut fargs) = func.next().and_then(|x| Some(x.into_inner())) {
+        while let Some(arg) = fargs.next() {
+          args.push(build_ast_from_expr(arg.into_inner(), symbol_map));
+        }
+        return Expr::Call(name, args);
+      } else {
+        return Expr::Ident(name);
       }
-      return Expr::Call(name, args);
-    }
-    Rule::Identifier => {
-      let name = get_symbol(expair.as_str().to_string(), symbol_map);
-      return Expr::Ident(name);
     }
     Rule::Word => {
       let word = build_ast_from_word(expair.into_inner());

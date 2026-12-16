@@ -6,6 +6,7 @@ function main
   for i from 0 to 9
     @print(ARRAY[i])
   end
+  @exit()
 end
 
 function mergesort(array, n)

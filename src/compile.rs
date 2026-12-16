@@ -202,16 +202,16 @@ pub fn compile(src: &str) -> String {
         result.push(format!("  auipc {}, {}", cr(rd), w));
       }
       Instruction::BEq(rs1, rs2, Symbol(n)) => {
-        result.push(format!("  beq {}, {}, label{}", cr(rs1), cr(rs2), n));
+        result.push(format!("  beq {}, {}, linv.label{}", cr(rs1), cr(rs2), n));
       }
       Instruction::BNe(rs1, rs2, Symbol(n)) => {
-        result.push(format!("  bne {}, {}, label{}", cr(rs1), cr(rs2), n));
+        result.push(format!("  bne {}, {}, linv.label{}", cr(rs1), cr(rs2), n));
       }
       Instruction::BLt(rs1, rs2, Symbol(n)) => {
-        result.push(format!("  blt {}, {}, label{}", cr(rs1), cr(rs2), n));
+        result.push(format!("  blt {}, {}, linv.label{}", cr(rs1), cr(rs2), n));
       }
       Instruction::BGe(rs1, rs2, Symbol(n)) => {
-        result.push(format!("  bge {}, {}, label{}", cr(rs1), cr(rs2), n));
+        result.push(format!("  bge {}, {}, linv.label{}", cr(rs1), cr(rs2), n));
       }
       Instruction::Div(rd, rs1, rs2) => {
         result.push(format!("  div {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
@@ -220,13 +220,13 @@ pub fn compile(src: &str) -> String {
         result.push(format!("  ecall"));
       }
       Instruction::JAL(rd, Symbol(n)) => {
-        result.push(format!("  jal {}, label{}", cr(rd), n));
+        result.push(format!("  jal {}, linv.label{}", cr(rd), n));
       }
       Instruction::JALR(rd, rs, w) => {
-        result.push(format!("  jal {}, {}, {}", cr(rd), cr(rs), w));
+        result.push(format!("  jalr {}, {}, {}", cr(rd), cr(rs), w));
       }
       Instruction::LA(rd, Symbol(n)) => {
-        result.push(format!("  la {}, label{}", cr(rd), n));
+        result.push(format!("  la {}, linv.label{}", cr(rd), n));
       }
       Instruction::LUI(rd, w) => {
         result.push(format!("  lui {}, {}", cr(rd), w));
@@ -247,7 +247,7 @@ pub fn compile(src: &str) -> String {
         result.push(format!("  rem {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
       }
       Instruction::SW(rd, rs, w) => {
-        result.push(format!("  lw {}, {}({})", cr(rd), w, cr(rs)));
+        result.push(format!("  sw {}, {}({})", cr(rd), w, cr(rs)));
       }
       Instruction::SLL(rd, rs1, rs2) => {
         result.push(format!("  sll {}, {}, {}", cr(rd), cr(rs1), cr(rs2)));
@@ -715,7 +715,7 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
             result.push(Instruction::LW(sx, SP, i16::try_from(4 * (i+1)).unwrap()));
           }
           result.push(Instruction::AddI(SP, SP, i16::try_from(4 * (n+1)).unwrap()));
-          result.push(Instruction::JALR(RA, Zero, 0));
+          result.push(Instruction::JALR(Zero, RA, 0));
         } else {
           panic!("variable not defined");
         }

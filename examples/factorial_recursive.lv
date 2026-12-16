@@ -1,0 +1,14 @@
+function main
+  let reg result = factorial(10)
+  @print(result)
+  @exit()
+end
+
+function factorial(n)
+  if n <= 1
+    return 1
+  end
+  return n * factorial(n-1)
+end
+
+

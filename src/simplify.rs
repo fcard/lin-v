@@ -68,6 +68,7 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
       new_stmt.push(Statement::Label(start));
       new_stmt.append(&mut body);
       new_stmt.push(Statement::If(cond, vec![Statement::Goto(start)]));
+      new_stmt.push(Statement::Label(end));
       return simplify_body(new_stmt, n);
     }
     Statement::ForInt(name, from, to, mut body) => {

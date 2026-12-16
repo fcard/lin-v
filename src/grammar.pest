@@ -1,11 +1,16 @@
 Program = _{ SOI ~ Break? ~ TopStatement+ ~ Break? ~ EOI }
 
-TopStatement = _{ FunctionDefinition | GlobalDefinition }
+TopStatement = _{ FunctionDefinition | GlobalDefinition | Directive }
 
 FunctionDefinition = { "function " ~ Identifier ~ ParamList? ~ Break ~ Statement* ~ "end" ~ Break }
 
 ParamList = _{ "(" ~ Params? ~ ")" }
 Params = { (Identifier ~ ",")* ~ Identifier }
+
+Directive = { IncludeDirective | DefineDirective }
+
+IncludeDirective = { "include" ~ String ~ Break }
+DefineDirective = { "define" ~ Identifier ~ Expr ~ Break }
 
 GlobalDefinition = { WordGlobalDefinition | ByteGlobalDefinition | StringGlobalDefinition }
 
@@ -72,7 +77,7 @@ ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" 
 LetStatement = { "let " ~ TypedIdentifier ~ "=" ~ Expr ~ LetBlock? ~ Break }
 LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
 Assignment = { Identifier ~ AssignmentOperator ~ Expr ~ Break }
-Return = { "return " ~ Expr ~ Break }
+Return = { "return" ~ ((Expr ~ ",")* ~ Expr)? ~ Break }
 Goto = { "goto " ~ Identifier ~ Break }
 Label = { "label " ~ Identifier ~ Break }
 FunctionCall = { Identifier ~ "(" ~ Args? ~ ")" ~ Break }
@@ -101,4 +106,4 @@ ChainBooleanOperator = { "&&" | "||" }
 TypedIdentifier = { Type ~ Identifier }
 Type = { "reg byte" | "reg" | "ptr byte" | "ptr" }
 
-Keyword = { "reg" | "byte" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to" }
+Keyword = @{ ("reg" | "byte" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }

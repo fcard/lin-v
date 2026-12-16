@@ -4,6 +4,7 @@ use crate::simplify::*;
 use crate::machine_ast::*;
 use crate::saved::*;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Var {
@@ -160,10 +161,12 @@ impl LowerState {
   }
 }
 
-pub fn compile(src: &str) -> String {
+pub fn compile(src: &str, path: &str) -> String {
   let mut result = Vec::new();
-  let (data, text) = lower(src);
-  result.push(String::from(".data"));
+  let (data, text, main) = lower(src, path);
+  if !data.is_empty() {
+    result.push(String::from(".data"));
+  }
   for dt in data {
     match dt {
       Directive::Word(Symbol(n), words) => {
@@ -180,6 +183,10 @@ pub fn compile(src: &str) -> String {
     }
   }
   result.push(String::from(".text"));
+  result.push(String::from("start:"));
+  result.push(format!("  jal ra, linv.label{}", main.0));
+  result.push(String::from("  addi a7, zero, 10"));
+  result.push(String::from("  ecall"));
   for tx in text {
     let cr = compile_reg;
     match tx {
@@ -320,9 +327,10 @@ fn compile_reg(reg: Register) -> &'static str {
   }
 }
 
-pub fn lower(src: &str) -> (Vec<Directive>, Vec<Instruction>) {
+pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
   use Register::*;
-  let (ast, symbol_map) = parse(src).unwrap(); 
+  let (ast, symbol_map) = parse(src, PathBuf::from(path)).unwrap(); 
+  let main = symbol_map.get("main").expect("cannot find main function");
   let (mut ast, mut symbol_n) = simplify(ast, symbol_map.len());
   let mut instructions = Instructions::new();
 
@@ -405,7 +413,7 @@ pub fn lower(src: &str) -> (Vec<Directive>, Vec<Instruction>) {
     instructions.append(lbody);
   }
 
-  return (data_res, instructions.into_iter().collect());
+  return (data_res, instructions.into_iter().collect(), Symbol(*main));
 }
 
 pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerState) {
@@ -688,37 +696,42 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
         }
       }
 
-      Statement::Return(Expr::Ident(p)) => {
+      Statement::Return(values) => {
         use Register::*;
-        if let Some(v) = ls.variables.get(&p).cloned() {
-          match v {
-            Var::LocalReg(reg) => {
-              result.push(Instruction::Add(A0, reg, Register::Zero));
+        let mut ps = values.into_iter();
+        let mut areg = vec![A7,A6,A5,A4,A3,A2,A1,A0];
+        while let Some(Expr::Ident(p)) = ps.next() {
+          let ax = areg.pop().expect("too many return values");
+          if let Some(v) = ls.variables.get(&p).cloned() {
+            match v {
+              Var::LocalReg(reg) => {
+                result.push(Instruction::Add(ax, reg, Register::Zero));
+              }
+              Var::LocalPtrOffset(ptr,offset) => {
+                result.push(Instruction::LA(ax, ptr));
+                result.push(Instruction::LW(ax, ax, offset));
+              }
+              Var::Global => {
+                result.push(Instruction::LA(ax, p));
+                result.push(Instruction::LW(ax, ax, 0));
+              }
+              _ => {
+                panic!("cannot compile with generic pointer expression at this moment");
+              }
             }
-            Var::LocalPtrOffset(ptr,offset) => {
-              result.push(Instruction::LA(A0, ptr));
-              result.push(Instruction::LW(A0, A0, offset));
-            }
-            Var::Global => {
-              result.push(Instruction::LA(A0, p));
-              result.push(Instruction::LW(A0, A0, 0));
-            }
-            _ => {
-              panic!("cannot compile with generic pointer expression at this moment");
-            }
+          } else {
+            panic!("variable not defined");
           }
-          result.push(Instruction::LW(RA, SP, 0));
-          let saved = vec![S11, S10, S9, S8, S7, S6, S5, S4, S3, S2, S1, S0];
-          let n = ls.saved.len();
-          for i in 0..n {
-            let sx = saved[11-i];
-            result.push(Instruction::LW(sx, SP, i16::try_from(4 * (i+1)).unwrap()));
-          }
-          result.push(Instruction::AddI(SP, SP, i16::try_from(4 * (n+1)).unwrap()));
-          result.push(Instruction::JALR(Zero, RA, 0));
-        } else {
-          panic!("variable not defined");
         }
+        result.push(Instruction::LW(RA, SP, 0));
+        let saved = vec![S11, S10, S9, S8, S7, S6, S5, S4, S3, S2, S1, S0];
+        let n = ls.saved.len();
+        for i in 0..n {
+          let sx = saved[11-i];
+          result.push(Instruction::LW(sx, SP, i16::try_from(4 * (i+1)).unwrap()));
+        }
+        result.push(Instruction::AddI(SP, SP, i16::try_from(4 * (n+1)).unwrap()));
+        result.push(Instruction::JALR(Zero, RA, 0));
       }
 
       Statement::Call(name, args) => {

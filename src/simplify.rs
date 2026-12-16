@@ -124,10 +124,17 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
       let v = Expr::Binary(Box::new(Expr::Ident(name)), binop, Box::new(value));
       return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], sn);
     }
-    Statement::Return(value) => {
-      let (expr, mut expr_stmt, n) = simplify_expr(value, sn);
-      expr_stmt.push(Statement::Return(expr));
-      return (expr_stmt, n);
+    Statement::Return(values) => {
+      let mut expr_stmt = Vec::new();
+      let mut exprs = Vec::new();
+      for value in values {
+        let (expr, mut stmt, n) = simplify_expr(value, sn);
+        exprs.push(expr);
+        expr_stmt.append(&mut stmt);
+        sn = n;
+      }
+      expr_stmt.push(Statement::Return(exprs));
+      return (expr_stmt, sn);
     }
     Statement::Call(name, args) => {
       let mut new_stmt = Vec::new();

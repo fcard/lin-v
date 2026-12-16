@@ -42,7 +42,7 @@ fn main() {
 
   let args: Vec<String> = env::args().skip(1).collect();
   if args.is_empty() {
-    println!("{}", compile::compile(src));
+    println!("{}", compile::compile(src, ""));
   } else {
     let mut i = 0;
     let mut result = Vec::new();
@@ -54,7 +54,7 @@ fn main() {
         break;
       } else {
         if let Ok(string) = read_to_string(&args[i]) {
-          result.push(compile::compile(&string));
+          result.push(compile::compile(&string, &args[i]));
         } else {
           panic!("Could not read file: {}", &args[i]);
         }

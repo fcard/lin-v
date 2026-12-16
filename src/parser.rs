@@ -2,39 +2,79 @@ use pest::{*, iterators::*, error::*};
 use pest_derive::*;
 use crate::ast::*;
 use std::collections::HashMap;
+use std::fs::read_to_string;
+use std::path::{PathBuf, Path};
 
 #[derive(Parser)]
 #[grammar = "grammar.pest"]
 struct LinvParser;
 
-fn get_symbol(name: String, symbol_map: &mut HashMap<String, usize>) -> Symbol {
-  if symbol_map.contains_key(&name) {
-    return Symbol(*symbol_map.get(&name).unwrap())
+fn get_symbol(name: String, ps: &mut ParseState) -> Symbol {
+  if ps.symbol_map.contains_key(&name) {
+    return Symbol(*ps.symbol_map.get(&name).unwrap())
   } else {
-    let n = symbol_map.len();
-    symbol_map.insert(name, n);
+    let n = ps.symbol_map.len();
+    ps.symbol_map.insert(name, n);
     return Symbol(n);
   }
 }
 
-pub fn parse(src: &str) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
+struct ParseState {
+  symbol_map: HashMap<String,usize>,
+  define_map: HashMap<usize,Expr>,
+  current_path: PathBuf,
+}
+
+pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
+  let cpath = PathBuf::from(path.parent().expect("non-empty path required"));
   let mut symbol_map = HashMap::new();
+  let mut define_map = HashMap::new();
+  let mut parse_state = ParseState { symbol_map, define_map, current_path: cpath };
+  let mut top = Top { text: Vec::new(), data: Vec::new() };
+  parse_file(src, &mut top, &mut parse_state);
+  return Ok((top, parse_state.symbol_map));
+}
+
+fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
   macro_rules! get_next_symbol {
     ($x: expr) => {
-      get_symbol(($x).next().unwrap().as_str().to_string(), &mut symbol_map)
+      get_symbol(($x).next().unwrap().as_str().to_string(), ps)
     };
   }
 
   macro_rules! get_symbol {
     ($x: expr) => {
-      get_symbol(($x).as_str().to_string(), &mut symbol_map)
+      get_symbol(($x).as_str().to_string(), ps)
     };
   }
 
-  let mut top = Top { text: Vec::new(), data: Vec::new() };
   let pairs = LinvParser::parse(Rule::Program, src).unwrap();
   for pair in pairs {
     match pair.as_rule() {
+      Rule::Directive => {
+        let mut directive = pair.into_inner().next().unwrap();
+        match directive.as_rule() {
+          Rule::IncludeDirective => {
+            let cpath = ps.current_path.clone();
+            let path = PathBuf::from(build_ast_from_string(directive.into_inner()));
+            ps.current_path = Path::join(&cpath, &path);
+            println!("mufa: {:?}", Path::join(&cpath, &path));
+            let contents = read_to_string(Path::join(&cpath, path)).unwrap();
+            parse_file(&contents, top, ps);
+            ps.current_path = cpath;
+          }
+          Rule::DefineDirective => {
+            let mut dirx = directive.into_inner();
+            let name = get_next_symbol!(dirx);
+            let expr = build_ast_from_expr(dirx, ps);
+            ps.define_map.insert(name.0, expr);
+          }
+          _ => {
+            unreachable!();
+          } 
+        }
+      }
+
       Rule::GlobalDefinition => {
         let mut xs = pair.into_inner();
         let name = get_next_symbol!(xs);
@@ -88,7 +128,7 @@ pub fn parse(src: &str) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
               }
             }
             Rule::Statement => {
-              body.push(build_ast_from_statement(npair.into_inner(), &mut symbol_map));
+              body.push(build_ast_from_statement(npair.into_inner(), ps));
             }
             Rule::EOI => {}
             _ => unreachable!()
@@ -102,7 +142,6 @@ pub fn parse(src: &str) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
       _ => unreachable!()
     }
   }
-  return Ok((top, symbol_map));
 }
 
 fn build_ast_from_word(mut pair: Pairs<Rule>) -> Word {
@@ -132,7 +171,7 @@ fn build_ast_from_byte(mut pair: Pairs<Rule>) -> Byte {
 }
 
 fn build_ast_from_string(mut pair: Pairs<Rule>) -> String {
-  return pair.next().unwrap().as_str().to_string();
+  return pair.next().unwrap().into_inner().as_str().to_string();
 }
 
 fn build_ast_from_word_array(mut pair: Pairs<Rule>) -> Vec<Word> {
@@ -151,10 +190,10 @@ fn build_ast_from_byte_array(mut pair: Pairs<Rule>) -> Vec<Byte> {
   return bytes;
 }
 
-fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> Statement {
+fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> Statement {
   macro_rules! get_next_symbol {
     ($x: expr) => {
-      get_symbol(($x).next().unwrap().as_str().to_string(), symbol_map)
+      get_symbol(($x).next().unwrap().as_str().to_string(), ps)
     };
   }
 
@@ -162,14 +201,14 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
   match npair.as_rule() {
     Rule::IfStatement => {
       let mut stmt = npair.into_inner();
-      let condition = build_ast_from_boolean_expr(stmt.next().unwrap().into_inner(), symbol_map);
-      let body = build_ast_from_body(stmt, symbol_map);
+      let condition = build_ast_from_boolean_expr(stmt.next().unwrap().into_inner(), ps);
+      let body = build_ast_from_body(stmt, ps);
       return Statement::If(condition, body);
     }
     Rule::WhileLoop => {
       let mut stmt = npair.into_inner();
-      let condition = build_ast_from_boolean_expr(stmt.next().unwrap().into_inner(), symbol_map);
-      let body = build_ast_from_body(stmt, symbol_map);
+      let condition = build_ast_from_boolean_expr(stmt.next().unwrap().into_inner(), ps);
+      let body = build_ast_from_body(stmt, ps);
       return Statement::While(condition, body);
     }
     Rule::ForLoop => {
@@ -178,16 +217,16 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
         Rule::ForLoopInt => {
           let mut stmt = lp.into_inner();
           let name = get_next_symbol!(stmt);
-          let from = build_ast_from_expr(stmt.next().unwrap().into_inner(), symbol_map);
-          let to = build_ast_from_expr(stmt.next().unwrap().into_inner(), symbol_map);
-          let body = build_ast_from_body(stmt, symbol_map);
+          let from = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+          let to = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+          let body = build_ast_from_body(stmt, ps);
           return Statement::ForInt(name, from, to, body);
         }
         Rule::ForLoopArray => {
           let mut stmt = lp.into_inner();
           let name = get_next_symbol!(stmt);
-          let array = build_ast_from_expr(stmt.next().unwrap().into_inner(), symbol_map);
-          let body = build_ast_from_body(stmt, symbol_map);
+          let array = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+          let body = build_ast_from_body(stmt, ps);
           return Statement::ForArray(name, array, body);
         }
         _ => unreachable!()
@@ -195,10 +234,10 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
     }
     Rule::LetStatement => {
       let mut stmt = npair.into_inner();
-      let name = build_ast_from_typed_ident(stmt.next().unwrap().into_inner(), symbol_map);
-      let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), symbol_map);
+      let name = build_ast_from_typed_ident(stmt.next().unwrap().into_inner(), ps);
+      let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
       if let Some(body_pair) = stmt.next() {
-        let body = build_ast_from_body(body_pair.into_inner(), symbol_map);
+        let body = build_ast_from_body(body_pair.into_inner(), ps);
         return Statement::LetBlock(name, value, body);
       } else {
         return Statement::Let(name, value);
@@ -221,14 +260,17 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
         "&=" => AssignmentOperator::And,
         _ => unreachable!()
       };
-      let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), symbol_map);
+      let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
       return Statement::Assignment(name, op, value);
     }
 
     Rule::Return => {
       let mut stmt = npair.into_inner();
-      let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), symbol_map);
-      return Statement::Return(value);
+      let mut values = Vec::new();
+      while let Some(value) = stmt.next() {
+        values.push(build_ast_from_expr(value.into_inner(), ps));
+      }
+      return Statement::Return(values);
     }
 
     Rule::Label => {
@@ -248,7 +290,7 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
       let name = get_next_symbol!(stmt);
       let mut args = Vec::new();
       while let Some(arg) = stmt.next() {
-        args.push(build_ast_from_expr(arg.into_inner(), symbol_map));
+        args.push(build_ast_from_expr(arg.into_inner(), ps));
       }
       return Statement::Call(name, args);
     }
@@ -263,7 +305,7 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
       };
       let mut args = Vec::new();
       while let Some(arg) = stmt.next() {
-        args.push(build_ast_from_expr(arg.into_inner(), symbol_map));
+        args.push(build_ast_from_expr(arg.into_inner(), ps));
       }
       return Statement::System(sname, args);
     }
@@ -272,19 +314,26 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, symbol_map: &mut HashMap<Stri
   }
 }
 
-fn build_ast_from_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> Expr {
+fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
   let expair = pairs.next().unwrap();
   match expair.as_rule() {
+    Rule::Expr => {
+      return build_ast_from_expr(expair.into_inner(), ps);
+    }
     Rule::Identifier => {
-      let name = get_symbol(expair.as_str().to_string(), symbol_map);
-      return Expr::Ident(name);
+      let name = get_symbol(expair.as_str().to_string(), ps);
+      if let Some(ex) = ps.define_map.get(&name.0) {
+        return ex.clone();
+      } else {
+        return Expr::Ident(name);
+      }
     }
     Rule::StartsWithTerm => {
       let mut expr = expair.into_inner();
-      let lhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
+      let lhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
       if !expr.is_empty() {
         let bop = expr.next().unwrap();
-        let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
+        let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
         let op = match bop.as_str() {
           "+" => BinaryOperator::Add,
           "-" => BinaryOperator::Sub,
@@ -313,7 +362,7 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, 
     Rule::UnaryExpr => {
       let mut expr = expair.into_inner();
       let bop = expr.next().unwrap();
-      let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
+      let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
       let op = match bop.as_str() {
         "-" => UnaryOperator::Neg,
         "!" => UnaryOperator::Not,
@@ -323,27 +372,31 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, 
       return Expr::Unary(op, Box::new(rhs));
     }
     Rule::BooleanExpr => {
-      let boolean = build_ast_from_boolean_expr(expair.into_inner(), symbol_map);
+      let boolean = build_ast_from_boolean_expr(expair.into_inner(), ps);
       return Expr::Boolean(boolean);
     }
     _ => unreachable!()
   }
 }
 
-fn build_ast_from_term(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> Expr {
+fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
   let expair = pairs.next().unwrap();
   match expair.as_rule() {
     Rule::IdentifierOrFunctionCall => {
       let mut func = expair.into_inner();
-      let name = get_symbol(func.next().unwrap().as_str().to_string(), symbol_map);
+      let name = get_symbol(func.next().unwrap().as_str().to_string(), ps);
       let mut args = Vec::new();
       if let Some(mut fargs) = func.next().and_then(|x| Some(x.into_inner())) {
         while let Some(arg) = fargs.next() {
-          args.push(build_ast_from_expr(arg.into_inner(), symbol_map));
+          args.push(build_ast_from_expr(arg.into_inner(), ps));
         }
         return Expr::Call(name, args);
       } else {
-        return Expr::Ident(name);
+        if let Some(ex) = ps.define_map.get(&name.0) {
+          return ex.clone();
+        } else {
+          return Expr::Ident(name);
+        }
       }
     }
     Rule::Word => {
@@ -351,17 +404,17 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, 
       return Expr::Word(word);
     }
     Rule::Expr => {
-      return build_ast_from_expr(expair.into_inner(), symbol_map);
+      return build_ast_from_expr(expair.into_inner(), ps);
     }
     _ => unreachable!()
   }
 }
 
-fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> TypedSymbol {
+fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> TypedSymbol {
   let ntyp = pairs.next().unwrap();
   let name = pairs.next().unwrap();
 
-  let sym = get_symbol(name.as_str().to_string(), symbol_map);
+  let sym = get_symbol(name.as_str().to_string(), ps);
   let typ = match ntyp.as_str() {
     "reg" => Type::RegWord,
     "ptr" => Type::PtrWord,
@@ -372,11 +425,11 @@ fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<S
   return TypedSymbol(typ, sym);
 }
 
-fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> BooleanExpr {
+fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> BooleanExpr {
   let expair = pairs.next().unwrap();
   match expair.as_rule() {
     Rule::Identifier => {
-      let name = get_symbol(expair.as_str().to_string(), symbol_map);
+      let name = get_symbol(expair.as_str().to_string(), ps);
       return BooleanExpr::Ident(name);
     }
     Rule::BooleanLiteral => {
@@ -384,16 +437,16 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<
       return BooleanExpr::Literal(lit);
     }
     Rule::AtomicBooleanExpr => {
-      return build_ast_from_boolean_expr(expair.into_inner(), symbol_map);
+      return build_ast_from_boolean_expr(expair.into_inner(), ps);
     }
     Rule::BooleanExpr => {
-      return build_ast_from_boolean_expr(expair.into_inner(), symbol_map);
+      return build_ast_from_boolean_expr(expair.into_inner(), ps);
     }
     Rule::BinaryBooleanExpr => {
       let mut expr = expair.into_inner();
-      let lhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
+      let lhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
       let bop = expr.next().unwrap();
-      let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), symbol_map);
+      let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
       let op = match bop.as_str() {
         "==" => ComparisonOperator::Eq,
         "!=" => ComparisonOperator::NEq,
@@ -407,9 +460,9 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<
     }
     Rule::ChainBooleanExpr => {
       let mut expr = expair.into_inner();
-      let lhs = build_ast_from_boolean_expr(expr.next().unwrap().into_inner(), symbol_map);
+      let lhs = build_ast_from_boolean_expr(expr.next().unwrap().into_inner(), ps);
       let bop = expr.next().unwrap();
-      let rhs = build_ast_from_boolean_expr(expr.next().unwrap().into_inner(), symbol_map);
+      let rhs = build_ast_from_boolean_expr(expr.next().unwrap().into_inner(), ps);
       let op = match bop.as_str() {
         "||" => BooleanChainOperator::Or,
         "&&" => BooleanChainOperator::And,
@@ -419,17 +472,17 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<
     }
     Rule::UnaryBooleanExpr => {
       let mut expr = expair.into_inner();
-      let rhs = build_ast_from_boolean_expr(expr.next().unwrap().into_inner(), symbol_map);
+      let rhs = build_ast_from_boolean_expr(expr.next().unwrap().into_inner(), ps);
       return BooleanExpr::Not(Box::new(rhs));
     }
     _ => unreachable!()
   }
 }
 
-fn build_ast_from_body(mut pairs: Pairs<Rule>, symbol_map: &mut HashMap<String, usize>) -> Vec<Statement> {
+fn build_ast_from_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Vec<Statement> {
   let mut body = Vec::new();
   for pair in pairs {
-    body.push(build_ast_from_statement(pair.into_inner(), symbol_map));
+    body.push(build_ast_from_statement(pair.into_inner(), ps));
   }
   return body;
 }

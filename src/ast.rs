@@ -48,7 +48,7 @@ pub enum Statement {
   Assignment(Symbol, AssignmentOperator, Expr),
   Goto(Symbol),
   Label(Symbol),
-  Return(Expr),
+  Return(Vec<Expr>),
   Call(Symbol, Vec<Expr>),
   System(SystemFunction, Vec<Expr>),
 }

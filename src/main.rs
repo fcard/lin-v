@@ -2,23 +2,29 @@ mod parser;
 mod ast;
 mod machine_ast;
 mod simplify;
+mod saved;
+mod compile;
 
 fn main() {
   let src = "
     function f(x,y)
       label k
-      let reg a = x + y
-      if (x < y) && (y < z)
-        return a * 2
+      let reg a = x * 2
+      if (x < 1) && (y < 2)
+        return a / 2
       end
+      p(a)
+      return a
     end
     global word K = -10
     global byte B = -127
-    function p
+    function p(u)
+      return u * 3;
     end
   ";
 
-  let (ast, symbol_map) = parser::parse(src).unwrap();
-  let sast = simplify::simplify(ast, symbol_map.len());
-  println!("{:?}", sast);
+  let (data, text) = compile::lower(src);
+  for t in text {
+    println!("{:?}", t);
+  }
 }

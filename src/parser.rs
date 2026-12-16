@@ -95,7 +95,7 @@ pub fn parse(src: &str) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
           }
         }
         top.text.push(Function {
-          name, args, body
+          name, args, body, saved: HashMap::new()
         });
       }
       Rule::EOI => {}

@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Top {
   pub text: Vec<Function>,
@@ -8,7 +10,8 @@ pub struct Top {
 pub struct Function {
   pub name: Symbol,
   pub args: Vec<Symbol>,
-  pub body: Vec<Statement>
+  pub body: Vec<Statement>,
+  pub saved: HashMap<Symbol,bool>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -40,6 +43,8 @@ pub enum Statement {
   ForArray(Symbol, Expr, Vec<Statement>),
   Let(TypedSymbol, Expr),
   LetBlock(TypedSymbol, Expr, Vec<Statement>),
+  LetTemp(Symbol),
+  Unlet(Symbol),
   Assignment(Symbol, AssignmentOperator, Expr),
   Goto(Symbol),
   Label(Symbol),
@@ -118,7 +123,7 @@ pub enum BooleanChainOperator {
   And
 }
 
-#[derive(Hash, Clone, Copy, Debug, PartialEq)]
+#[derive(Hash, Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Symbol(pub usize);
 
 #[derive(Clone, Copy, Debug, PartialEq)]

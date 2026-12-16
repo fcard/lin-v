@@ -1,0 +1,109 @@
+use crate::ast::*;
+use std::collections::HashMap;
+
+struct SavedInfo {
+  saved: bool,
+  depth: usize,
+  param: bool,
+  marked: bool,
+}
+
+struct SavedMap {
+  map: HashMap<Symbol, Vec<SavedInfo>>,
+  args: Vec<Symbol>,
+  saved: HashMap<Symbol,bool>,
+}
+
+pub fn find_saved(ast: &mut Top) {
+  for function in &mut ast.text {
+    let mut saved = SavedMap { map: HashMap::new(), args: Vec::new(), saved: HashMap::new() };
+    find_saved_in_function(function, &mut saved);
+    function.saved = saved.saved;
+  }
+}
+
+pub fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
+  for arg in &ast.args {
+    saved.map.insert(*arg, vec![SavedInfo { saved: false, depth: 0, param: true, marked: false }]);
+    saved.args.push(*arg);
+  }
+  find_saved_in_body(&ast.body, saved, 0);
+  println!("{:?}", saved.saved);
+}
+
+pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
+  for stmt in ast {
+    match stmt {
+      Statement::LetTemp(p) => {
+        let sip = SavedInfo { saved: false, depth, param: false, marked: false };
+        if let Some(si) = saved.map.get_mut(&p) {
+          si.push(sip);
+        } else {
+          saved.map.insert(*p, vec![sip]);
+        }
+      }
+      Statement::Unlet(p) => {
+        let si = saved.map.get_mut(&p).unwrap();
+        let dp = si.last().unwrap().depth;
+        if dp == depth {
+          si.pop();
+        }
+      }
+      Statement::If(cond, body) => {
+        find_saved_in_body(&body, saved, depth+1);
+      }
+      Statement::Call(name, params) => {
+        for param in params {
+          find_saved_in_expr(param, saved);
+        }
+        for i in 0..params.len().max(saved.args.len()) {
+          let arg = saved.args[i];
+          if let Some(si) = saved.map.get_mut(&arg) {
+            let mut sip = si.last_mut().unwrap();
+            sip.marked = true;
+          }
+        }
+        for si in saved.map.values_mut() {
+          if let Some(mut sip) = si.last_mut() {
+            if !sip.param {
+              sip.marked = true;
+            }
+          }
+        }
+      }
+      Statement::Assignment(name, op, value) => {
+        if let Some(si) = saved.map.get_mut(&name) {
+          let mut sip = si.last_mut().unwrap();
+          sip.marked = false;
+        }
+        find_saved_in_expr(value, saved);
+      }
+      Statement::Return(value) => {
+        find_saved_in_expr(value, saved);
+      }
+      _ => {}
+    }
+  }
+}
+
+fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
+  match expr {
+    Expr::Ident(p) => {
+      if let Some(si) = saved.map.get_mut(&p) {
+        let mut sip = si.last_mut().unwrap();
+        if sip.marked {
+          let px = sip.param || saved.saved.get(&p).cloned().unwrap_or(false); 
+          saved.saved.insert(*p, px);
+        }
+      }
+    }
+    Expr::Binary(lhs, op, rhs) => {
+      find_saved_in_expr(&lhs, saved);
+      find_saved_in_expr(&rhs, saved);
+    }
+    Expr::Unary(op, rhs) => {
+      find_saved_in_expr(&rhs, saved);
+    }
+    _ => {}
+  }
+}

@@ -53,7 +53,7 @@ pub enum Instruction {
   Div(Register, Register, Register),
   DivU(Register, Register, Register),
   ECall,
-  JAL(Register, i32),
+  JAL(Register, Symbol),
   JALR(Register, Register, i16),
   LA(Register, Symbol),
   LUI(Register, i32),

@@ -225,6 +225,7 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
       let (expr_stmt, n) = simplify_expr_with_reg(name, value, sn);
       return (expr_stmt, n);
     }
+
     Statement::Assignment(name, op, value) => {
       let binop = match op {
         AssignmentOperator::Add => BinaryOperator::Add,
@@ -573,6 +574,14 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, sn: usize) -> (Vec<Statement>
         (Expr::Ident(p), Expr::Word(w)) => {
           let a = Expr::IndexWord(p, w);
           return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+        }
+        (Expr::Ident(p), qexpr) => {
+          let q = Symbol(sn);
+          let a = Expr::IndexSym(p, q);
+          let i = TypedSymbol(Type::RegWord, q);
+          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let (_,x,y) = simplify_expr_let_block(i, qexpr, b, sn+1);
+          return (x,y);
         }
         (pexpr, qexpr) => {
           let p0 = Symbol(sn);

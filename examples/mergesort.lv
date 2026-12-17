@@ -31,8 +31,6 @@ function merge(array, start, mid, fin)
   let reg j = mid
   let reg k = 0
 
-  @print(9)
-
   while (i < mid) && (j < fin)
     if array[i] < array[j]
       BUFFER[k] = array[i]
@@ -43,8 +41,6 @@ function merge(array, start, mid, fin)
     end
     k += 1
   end
-
-  @print(8)
 
   while i < mid
     BUFFER[k] = array[i]
@@ -58,13 +54,11 @@ function merge(array, start, mid, fin)
     k += 1
   end
 
-  @print(7)
-
   while k > 0
     array[fin-1] = BUFFER[k-1]
     k -= 1
     fin -= 1
   end
-  @print(6)
+
   return
 end

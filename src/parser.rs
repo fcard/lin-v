@@ -525,12 +525,11 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> B
 fn build_ast_from_if_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> (Vec<Statement>, Vec<Statement>) {
   let mut body = Vec::new();
   let mut elsc = Vec::new();
-  let mut curr = &mut body;
   for pair in pairs {
     if pair.as_rule() == Rule::ElseClause {
-      curr = &mut elsc;
+      elsc = build_ast_from_body(pair.into_inner(), ps);
     } else {
-      curr.push(build_ast_from_statement(pair.into_inner(), ps));
+      body.push(build_ast_from_statement(pair.into_inner(), ps));
     }
   }
   return (body, elsc);

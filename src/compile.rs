@@ -43,6 +43,10 @@ impl Instructions {
     };
   }
 
+  fn is_empty(&self) -> bool {
+    return self.down.is_empty(); 
+  }
+
   fn push(&mut self, ix: Instruction) {
     self.down.push(InstructionsDown::Single(ix));
   }
@@ -443,10 +447,18 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
       
         result.append(b.prefix);
         result.append(b.branch);
-        result.append(q);
         result.append(b.bstart);
         result.append(p);
-        result.push(Instruction::Label(elabel));
+        if !q.is_empty() {
+          let klabel = Symbol(ls.symbol_n);
+          ls.symbol_n += 1;
+          result.push(Instruction::JAL(Register::Zero, klabel));
+          result.push(Instruction::Label(elabel));
+          result.append(q);
+          result.push(Instruction::Label(klabel));
+        } else {
+          result.push(Instruction::Label(elabel));
+        }
         result.append(b.suffix);
       }
       Statement::LetTemp(name) => {
@@ -1066,10 +1078,13 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
               todo!();
             }
           }
-        } else if let (Expr::Ident(p), Expr::Word(Word::Signed(w))) = (*lhs.clone(), *rhs.clone()) {
+        } else if let (Expr::Ident(p), Expr::Word(w)) = (*lhs.clone(), *rhs.clone()) {
           let nx = ls.variables.get(&name).cloned().unwrap();
           let px = ls.variables.get(&p).cloned().unwrap();
-          let ww = i16::try_from(w).unwrap();
+          let ww = match w {
+            Word::Signed(w) => i16::try_from(w).unwrap(),
+            Word::Unsigned(w) => i16::try_from(w).unwrap(),
+          };
           let instruction_fn_x = match op {
             BinaryOperator::Add => |rd,rs1,wx: i16| Instruction::AddI(rd, rs1, wx),
             BinaryOperator::Sub => |rd,rs1,wx: i16| Instruction::AddI(rd, rs1, -wx),

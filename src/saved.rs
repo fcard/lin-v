@@ -28,7 +28,6 @@ pub fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
     saved.args.push(*arg);
   }
   find_saved_in_body(&ast.body, saved, 0);
-  println!("{:?}", saved.saved);
 }
 
 pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {

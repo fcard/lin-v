@@ -314,6 +314,7 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
       let name = stmt.next().unwrap();
       let sname = match name.as_str() {
         "print" => SystemFunction::Print,
+        "println" => SystemFunction::PrintLn,
         "exit" => SystemFunction::Exit,
         _ => panic!("invalid system function name")
       };

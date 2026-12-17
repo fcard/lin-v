@@ -3,6 +3,6 @@ define X 10
 define Y 20
 
 function main
-  @print(incfun(X,Y))
+  @println(incfun(X,Y))
 end
 

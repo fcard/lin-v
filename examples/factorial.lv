@@ -1,6 +1,6 @@
 function main
   let reg result = factorial(10)
-  @print(result)
+  @println(result)
   @exit()
 end
 

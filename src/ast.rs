@@ -59,6 +59,7 @@ pub enum Statement {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SystemFunction {
   Print,
+  PrintLn,
   Exit,
 }
 

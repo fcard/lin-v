@@ -1125,7 +1125,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               todo!();
             }
           }
-        } 
+        }
       }
 
       Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(r)) => {
@@ -1257,12 +1257,20 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         match name {
           SystemFunction::Print => {
             result.push(Instruction::AddI(A7, Zero, 1));
+            result.push(Instruction::ECall);
           }
           SystemFunction::Exit => {
             result.push(Instruction::AddI(A7, Zero, 10));
+            result.push(Instruction::ECall);
+          }
+          SystemFunction::PrintLn => {
+            result.push(Instruction::AddI(A7, Zero, 1));
+            result.push(Instruction::ECall);
+            result.push(Instruction::AddI(A0, Zero, '\n' as i16));
+            result.push(Instruction::AddI(A7, Zero, 11));
+            result.push(Instruction::ECall);
           }
         }
-        result.push(Instruction::ECall);
       }
 
       Statement::Label(p) => {

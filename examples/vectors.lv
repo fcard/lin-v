@@ -7,23 +7,23 @@ function main
   let reg i = 2
   let reg c = ARRAY[i]
   
-  @print(a)
-  @print(b)
-  @print(c)
+  @println(a)
+  @println(b)
+  @println(c)
   
   a = &ARRAY
   b = &ARRAY[2]
   c = &a[i]
 
-  @print(a[0])
-  @print(b[0])
-  @print(c[0])
+  @println(a[0])
+  @println(b[0])
+  @println(c[0])
 
   ARRAY[0] = 10
   a[1] = 20
   b[0] = 30
 
-  @print(ARRAY[0])
-  @print(ARRAY[1])
-  @print(ARRAY[2])
+  @println(ARRAY[0])
+  @println(ARRAY[1])
+  @println(ARRAY[2])
 end

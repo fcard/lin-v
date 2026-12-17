@@ -22,7 +22,7 @@ pub fn find_saved(ast: &mut Top) {
   }
 }
 
-pub fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
+fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
   for arg in &ast.args {
     saved.map.insert(*arg, vec![SavedInfo { saved: false, depth: 0, param: true, marked: false }]);
     saved.args.push(*arg);
@@ -30,7 +30,7 @@ pub fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
   find_saved_in_body(&ast.body, saved, 0);
 }
 
-pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
+fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
       Statement::LetTemp(p) => {

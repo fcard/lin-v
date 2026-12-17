@@ -432,7 +432,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
   return (data_res, instructions.into_iter().collect(), Symbol(*main));
 }
 
-pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerState) {
+fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerState) {
   let mut result = Instructions::new();
   for stmt in ast {
     match stmt {
@@ -1285,7 +1285,7 @@ struct ExprRegister {
   suffix: Instructions,
 }
 
-pub fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (Branch, LowerState) {
+fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (Branch, LowerState) {
   let mut prefix = Instructions::new();
   let mut branch = Instructions::new();
   let mut bstart = Instructions::new();
@@ -1387,7 +1387,7 @@ pub fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -
   return (Branch { prefix, branch, bstart, suffix }, ls)
 }
 
-pub fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (Branch, LowerState) {
+fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (Branch, LowerState) {
   let mut prefix = Instructions::new();
   let mut branch = Instructions::new();
   let mut bstart = Instructions::new();

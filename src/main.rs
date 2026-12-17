@@ -1,3 +1,5 @@
+#![allow(unused)]
+
 use std::env;
 use std::fs::*;
 mod parser;
@@ -7,7 +9,7 @@ mod simplify;
 mod saved;
 mod compile;
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
   let src = "
     function f(x,y)
       label k
@@ -63,7 +65,7 @@ fn main() {
     }
     if output_to_file {
       if i < args.len() {
-        write(&args[i], result.join("\n"));
+        write(&args[i], result.join("\n"))?;
       } else {
         panic!("missing output file");
       }
@@ -71,4 +73,5 @@ fn main() {
       println!("{}", result.join("\n"));
     }
   }
+  return Ok(());
 }

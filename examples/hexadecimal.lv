@@ -1,0 +1,6 @@
+function main
+  let reg a = 0x100
+  let reg b = 0xdeadbeef
+  @println(a)
+  @println(b)
+end

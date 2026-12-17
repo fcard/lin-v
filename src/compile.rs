@@ -991,51 +991,108 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
       Statement::Assignment(name, AssignmentOperator::Eq, Expr::Word(word)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
+        let wn;
         let wx;
         match word {
-          Word::Signed(n) => wx = i16::try_from(n).unwrap(),
-          Word::Unsigned(n) => wx = i16::try_from(n).unwrap(),
+          Word::Signed(n) => {wn = n as u32; wx = i16::try_from(n)}
+          Word::Unsigned(n) => {wn = n; wx = i16::try_from(n)}
         }
-        match nx {
-          Var::LocalReg(rd) => {
-            result.push(Instruction::AddI(rd, Register::Zero, wx));
-          }
-          Var::Global => {
-            if let Some((r0,r1)) = ls.peek2_register() {
-              result.push(Instruction::LA(r0, name));
-              result.push(Instruction::AddI(r1, Register::Zero, wx));
-              result.push(Instruction::SW(r1, r0, 0));
-            } else {
-              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
-              result.push(Instruction::SW(Register::T0, Register::SP, 0));
-              result.push(Instruction::SW(Register::T1, Register::SP, 4));
-              result.push(Instruction::LA(Register::T0, name));
-              result.push(Instruction::AddI(Register::T1, Register::Zero, wx));
-              result.push(Instruction::SW(Register::T1, Register::T0, 0));
-              result.push(Instruction::LW(Register::T0, Register::SP, 0));
-              result.push(Instruction::LW(Register::T1, Register::SP, 4));
-              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+        if let Ok(wx) = wx {
+          match nx {
+            Var::LocalReg(rd) => {
+              result.push(Instruction::AddI(rd, Register::Zero, wx));
+            }
+            Var::Global => {
+              if let Some((r0,r1)) = ls.peek2_register() {
+                result.push(Instruction::LA(r0, name));
+                result.push(Instruction::AddI(r1, Register::Zero, wx));
+                result.push(Instruction::SW(r1, r0, 0));
+              } else {
+                result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+                result.push(Instruction::SW(Register::T0, Register::SP, 0));
+                result.push(Instruction::SW(Register::T1, Register::SP, 4));
+                result.push(Instruction::LA(Register::T0, name));
+                result.push(Instruction::AddI(Register::T1, Register::Zero, wx));
+                result.push(Instruction::SW(Register::T1, Register::T0, 0));
+                result.push(Instruction::LW(Register::T0, Register::SP, 0));
+                result.push(Instruction::LW(Register::T1, Register::SP, 4));
+                result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+              }
+            }
+            Var::LocalPtrOffset(ptr,offset) => {
+              if let Some((r0,r1)) = ls.peek2_register() {
+                result.push(Instruction::LA(r0, ptr));
+                result.push(Instruction::AddI(r1, Register::Zero, wx));
+                result.push(Instruction::SW(r1, r0, offset));
+              } else {
+                result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+                result.push(Instruction::SW(Register::T0, Register::SP, 0));
+                result.push(Instruction::SW(Register::T1, Register::SP, 4));
+                result.push(Instruction::LA(Register::T0, ptr));
+                result.push(Instruction::AddI(Register::T1, Register::Zero, wx));
+                result.push(Instruction::SW(Register::T1, Register::T0, offset));
+                result.push(Instruction::LW(Register::T0, Register::SP, 0));
+                result.push(Instruction::LW(Register::T1, Register::SP, 4));
+                result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+              }
+            }
+            Var::LocalPtrExpr(_expr) => {
+              panic!("cannot compile with generic pointer expression at this moment");
             }
           }
-          Var::LocalPtrOffset(ptr,offset) => {
-            if let Some((r0,r1)) = ls.peek2_register() {
-              result.push(Instruction::LA(r0, ptr));
-              result.push(Instruction::AddI(r1, Register::Zero, wx));
-              result.push(Instruction::SW(r1, r0, offset));
-            } else {
-              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
-              result.push(Instruction::SW(Register::T0, Register::SP, 0));
-              result.push(Instruction::SW(Register::T1, Register::SP, 4));
-              result.push(Instruction::LA(Register::T0, ptr));
-              result.push(Instruction::AddI(Register::T1, Register::Zero, wx));
-              result.push(Instruction::SW(Register::T1, Register::T0, offset));
-              result.push(Instruction::LW(Register::T0, Register::SP, 0));
-              result.push(Instruction::LW(Register::T1, Register::SP, 4));
-              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
-            }
+        } else {
+          let mut wl = (wn & 0x00000fff) as i16;
+          let mut wh = wn >> 12;
+          if wl > 2047 {
+            wh += 1;
+            wl = ((wl as u16) | 0xf000) as i16;
           }
-          Var::LocalPtrExpr(_expr) => {
-            panic!("cannot compile with generic pointer expression at this moment");
+          match nx {
+            Var::LocalReg(rd) => {
+              result.push(Instruction::LUI(rd, wh));
+              result.push(Instruction::AddI(rd, rd, wl));
+            }
+            Var::Global => {
+              if let Some((r0,r1)) = ls.peek2_register() {
+                result.push(Instruction::LA(r0, name));
+                result.push(Instruction::LUI(r1, wh));
+                result.push(Instruction::AddI(r1, r1, wl));
+                result.push(Instruction::SW(r1, r0, 0));
+              } else {
+                result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+                result.push(Instruction::SW(Register::T0, Register::SP, 0));
+                result.push(Instruction::SW(Register::T1, Register::SP, 4));
+                result.push(Instruction::LA(Register::T0, name));
+                result.push(Instruction::LUI(Register::T1, wh));
+                result.push(Instruction::AddI(Register::T1, Register::T1, wl));
+                result.push(Instruction::SW(Register::T1, Register::T0, 0));
+                result.push(Instruction::LW(Register::T0, Register::SP, 0));
+                result.push(Instruction::LW(Register::T1, Register::SP, 4));
+                result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+              }
+            }
+            Var::LocalPtrOffset(ptr,offset) => {
+              if let Some((r0,r1)) = ls.peek2_register() {
+                result.push(Instruction::LA(r0, ptr));
+                result.push(Instruction::LUI(r1, wh));
+                result.push(Instruction::AddI(r1, r1, wl));
+                result.push(Instruction::SW(r1, r0, offset));
+              } else {
+                result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+                result.push(Instruction::SW(Register::T0, Register::SP, 0));
+                result.push(Instruction::SW(Register::T1, Register::SP, 4));
+                result.push(Instruction::LA(Register::T0, ptr));
+                result.push(Instruction::LUI(Register::T1, wh));
+                result.push(Instruction::AddI(Register::T1, Register::T1, wl));
+                result.push(Instruction::SW(Register::T1, Register::T0, offset));
+                result.push(Instruction::LW(Register::T0, Register::SP, 0));
+                result.push(Instruction::LW(Register::T1, Register::SP, 4));
+                result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+              }
+            }
+            Var::LocalPtrExpr(_expr) => {
+              panic!("cannot compile with generic pointer expression at this moment");
+            }
           }
         }
       }
@@ -1124,6 +1181,34 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             _ => {
               todo!();
             }
+          }
+        } else if let (Expr::Word(v), Expr::Word(w)) = (*lhs.clone(), *rhs.clone()) {
+          let nx = ls.variables.get(&name).cloned().unwrap();
+          let ww = match w {
+            Word::Signed(w) => i16::try_from(w).unwrap(),
+            Word::Unsigned(w) => i16::try_from(w).unwrap(),
+          };
+          let vw = match v {
+            Word::Signed(w) => i16::try_from(w).unwrap(),
+            Word::Unsigned(w) => i16::try_from(w).unwrap(),
+          };
+          let instruction_fn_x = match op {
+            BinaryOperator::Add => |rd,rs1,wx: i16| Instruction::AddI(rd, rs1, wx),
+            BinaryOperator::Sub => |rd,rs1,wx: i16| Instruction::AddI(rd, rs1, -wx),
+            BinaryOperator::LSh => |rd,rs1,wx: i16| Instruction::SLLI(rd, rs1, u8::try_from(wx).unwrap()),
+            BinaryOperator::RSh => |rd,rs1,wx: i16| Instruction::SRAI(rd, rs1, u8::try_from(wx).unwrap()),
+            BinaryOperator::Or  => |rd,rs1,wx: i16| Instruction::OrI(rd, rs1, wx),
+            BinaryOperator::And => |rd,rs1,wx: i16| Instruction::AndI(rd, rs1, wx),
+            BinaryOperator::Cmp(ComparisonOperator::Lt) => |rd,rs1,wx:i16| Instruction::SLTI(rd, rs1, wx),
+            _ => todo!()
+          };
+          let instruction_fn = |rd, rs| instruction_fn_x(rd,rs,ww);
+          match nx {
+            Var::LocalReg(rd) => {
+              result.push(Instruction::AddI(rd, Register::Zero, vw));
+              result.push(instruction_fn(rd, rd));
+            }
+            _ => todo!()
           }
         }
       }

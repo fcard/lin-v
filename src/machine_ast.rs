@@ -56,7 +56,7 @@ pub enum Instruction {
   JAL(Register, Symbol),
   JALR(Register, Register, i16),
   LA(Register, Symbol),
-  LUI(Register, i32),
+  LUI(Register, u32),
   LB(Register, Register, i16),
   LH(Register, Register, i16),
   LW(Register, Register, i16),

@@ -50,12 +50,12 @@ StringChar = {
 }
 
 Byte = { UnsignedByte | SignedByte }
-UnsignedByte = { UnsignedByteDecimal | UnsignedByteHexadecimal | UnsignedByteBinary }
+UnsignedByte = { UnsignedByteHexadecimal | UnsignedByteBinary | UnsignedByteDecimal }
 UnsignedByteDecimal = @{ ("25" ~ '0'..'5') | ("2" ~ '0'..'4' ~ '0'..'9') | ("1" ~ ('0'..'9'){1,2}) | (('1'..'9')? ~ '0'..'9') }
 UnsignedByteHexadecimal = @{ "0x" ~ ('0'..'9' | 'a'..'f' | 'A'..'F'){1,2} }
 UnsignedByteBinary = @{ "0b" ~ ("0" | "1"){1,8} }
 
-SignedByte = { SignedByteDecimal | SignedByteHexadecimal | SignedByteBinary }
+SignedByte = { SignedByteHexadecimal | SignedByteBinary | SignedByteDecimal }
 SignedByteDecimal = _{ PositiveSignedByteDecimal | ("-" ~ NegativeSignedByteDecimal) }
 PositiveSignedByteDecimal = @{ ("12" ~ '0'..'7') | ("1" ~ '0'..'1' ~ '0'..'9') | (('1'..'9')? ~ '0'..'9') }
 NegativeSignedByteDecimal = @{ ("12" ~ '0'..'8') | ("1" ~ '0'..'1' ~ '0'..'9') | (('1'..'9')? ~ '0'..'9') }
@@ -65,13 +65,14 @@ SignedByteBinary = _{ "-"? ~ UnsignedByteBinary }
 
 Word = { SignedWord | UnsignedWord }
 SignedWord = { "-" ~ UnsignedWord }
-UnsignedWord = { UnsignedWordDecimal | UnsignedWordHexadecimal | UnsignedWordBinary }
+UnsignedWord = { UnsignedWordHexadecimal | UnsignedWordBinary | UnsignedWordDecimal }
 UnsignedWordDecimal = @{ ( '1'..'9' ~ '0'..'9'{1,9} ) | '0'..'9' }
 UnsignedWordHexadecimal = @{ "0x" ~ ('0'..'9' | 'a'..'f' | 'A'..'F'){1,8} }
 UnsignedWordBinary = @{ "0b" ~ ("0" | "1"){1,32} }
 
-Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | Goto | Label | Return | FunctionCall | SystemCall }
-IfStatement = { "if " ~ BooleanExpr ~ Break ~ Statement* ~ (ElseClause | "end" ~ Break) }
+Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | DerefAssignment | Goto | Label | Return | FunctionCall | SystemCall }
+IfStatement = { "if " ~ BooleanExpr ~ Break ~ Statement* ~ (ElseIfClause | ElseClause | "end" ~ Break) }
+ElseIfClause = { "elseif" ~ BooleanExpr ~ Break ~ Statement* ~ (ElseIfClause | ElseClause | "end" ~ Break ) } 
 ElseClause = { "else" ~ Break ~ Statement* ~ "end" ~ Break }
 WhileLoop = { "while " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
 ForLoop = { ForLoopInt | ForLoopArray }
@@ -80,6 +81,7 @@ ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" 
 LetStatement = { "let " ~ TypedIdentifier ~ "=" ~ Expr ~ LetBlock? ~ Break }
 LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
 Assignment = { Identifier ~ ("[" ~ Expr ~ "]")? ~ AssignmentOperator ~ Expr ~ Break }
+DerefAssignment = { "*" ~ Assignment }
 Return = { "return" ~ ((Expr ~ ",")* ~ Expr)? ~ Break }
 Goto = { "goto " ~ Identifier ~ Break }
 Label = { "label " ~ Identifier ~ Break }
@@ -93,13 +95,14 @@ StartsWithTerm = { Term ~ ContinuedExpr? }
 ContinuedExpr = _{ BinaryExpr | Index }
 Index = { "[" ~ Expr ~ "]" }
 RefExpr = { "&" ~ Identifier ~ ("[" ~ Expr ~ "]")? }
-BinaryExpr = { (ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term }
+BinaryExpr = { PUSH(ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term ~ (PEEK ~ Term)* ~ DROP }
 UnaryExpr = { UnaryOperator ~ Expr }
-Term = { IdentifierOrFunctionCall | Word | ("(" ~ Expr ~ ")") }
+Term = { Word | IdentifierOrFunctionCall | ("(" ~ Expr ~ ")") | Deref }
 BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
 UnaryOperator = { "~" | "-" | "!" }
 IdentifierOrFunctionCall = { Identifier ~ FunctionArgs? }
 FunctionArgs = { "(" ~ Args? ~ ")" }
+Deref = { "*" ~ Identifier ~ ("[" ~ Expr ~ "]")? }
 
 BooleanExpr = { BinaryBooleanExpr | UnaryBooleanExpr | ChainBooleanExpr | AtomicBooleanExpr }
 BinaryBooleanExpr = { Term ~ Index? ~ BooleanOperator ~ Term ~ Index? }

@@ -148,10 +148,25 @@ fn build_ast_from_word(mut pair: Pairs<Rule>) -> Word {
   let word = pair.next().unwrap();
   match word.as_rule() {
     Rule::UnsignedWord => {
-      return Word::Unsigned(word.as_str().parse().unwrap());
+      let string = word.as_str();
+      if string.starts_with("0x") {
+        return Word::Unsigned(u32::from_str_radix(string.strip_prefix("0x").unwrap(), 16).unwrap());
+      } else if string.starts_with("0b") {
+        return Word::Unsigned(u32::from_str_radix(string.strip_prefix("0b").unwrap(), 2).unwrap());
+      } else {
+        return Word::Unsigned(string.parse().unwrap());
+      }
+
     }
     Rule::SignedWord => {
-      return Word::Signed(word.as_str().parse().unwrap());
+      let string = word.as_str();
+      if string.starts_with("0x") {
+        return Word::Signed(i32::from_str_radix(string.strip_prefix("0x").unwrap(), 16).unwrap());
+      } else if string.starts_with("0b") {
+        return Word::Signed(i32::from_str_radix(string.strip_prefix("0b").unwrap(), 2).unwrap());
+      } else {
+        return Word::Signed(string.parse().unwrap());
+      }
     }
     _ => panic!("{:?}", word.as_rule()) // unreachable!()
   }
@@ -244,8 +259,11 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
       }
     }
 
-    Rule::Assignment => {
+    rule @ (Rule::Assignment | Rule::DerefAssignment) => {
       let mut stmt = npair.into_inner();
+      if rule == Rule::DerefAssignment {
+        stmt = stmt.next().unwrap().into_inner();
+      }
       let name = get_next_symbol!(stmt);
       let op_pair;
       let ex_pair;
@@ -272,9 +290,17 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
       let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
       if let Some(index_pair) = ex_pair {
         let index = build_ast_from_expr(index_pair.into_inner(), ps);
-        return Statement::ArrayAssignment(name, index, op, value);
+        if rule == Rule::DerefAssignment {
+          return Statement::DerefArrayAssignment(name, index, op, value);
+        } else {
+          return Statement::ArrayAssignment(name, index, op, value);
+        }
       } else {
-        return Statement::Assignment(name, op, value);
+        if rule == Rule::DerefAssignment {
+          return Statement::ArrayAssignment(name, Expr::Word(Word::Unsigned(0)), op, value);
+        } else {
+          return Statement::Assignment(name, op, value);
+        }
       }
     }
 
@@ -361,7 +387,7 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
         if continued.as_rule() == Rule::BinaryExpr {
           let mut bin = continued.into_inner();
           let bop = bin.next().unwrap();
-          let rhs = build_ast_from_term(bin.next().unwrap().into_inner(), ps);
+          let mut rhs = build_ast_from_term(bin.next().unwrap().into_inner(), ps);
           let op = match bop.as_str() {
             "+" => BinaryOperator::Add,
             "-" => BinaryOperator::Sub,
@@ -382,6 +408,10 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
             "&&" => BinaryOperator::Chain(BooleanChainOperator::And),
              _ => unreachable!()
           };
+          while !bin.is_empty() {
+            let r_rhs = build_ast_from_term(bin.next().unwrap().into_inner(), ps);
+            rhs = Expr::Binary(Box::new(rhs), op, Box::new(r_rhs));
+          }
           return Expr::Binary(Box::new(lhs), op, Box::new(rhs));
         } else {
           let mut inx = continued.into_inner();
@@ -407,6 +437,17 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
     Rule::BooleanExpr => {
       let boolean = build_ast_from_boolean_expr(expair.into_inner(), ps);
       return Expr::Boolean(boolean);
+    }
+    Rule::Deref => {
+      let mut refr = expair.into_inner();
+      let name = get_symbol(refr.next().unwrap().as_str().to_string(), ps);
+      if !refr.is_empty() {
+        let index = build_ast_from_expr(refr.next().unwrap().into_inner(), ps);
+        let a = Expr::Index(Box::new(Expr::Ident(name)), Box::new(index));
+        return Expr::Index(Box::new(a), Box::new(Expr::Word(Word::Unsigned(0))));
+      } else {
+        return Expr::Index(Box::new(Expr::Ident(name)), Box::new(Expr::Word(Word::Unsigned(0))));
+      }
     }
     _ => unreachable!()
   }
@@ -441,6 +482,10 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
     }
     Rule::StartsWithTerm => {
       return build_ast_from_expr(Pairs::single(expair), ps);
+    }
+    Rule::Deref => {
+      let expr = build_ast_from_expr(expair.into_inner(), ps);
+      return Expr::Index(Box::new(expr), Box::new(Expr::Word(Word::Unsigned(0))));
     }
     _ => panic!("{:?}", expair.as_rule()) //unreachable!()
   }
@@ -527,8 +572,15 @@ fn build_ast_from_if_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> (Vec<S
   let mut body = Vec::new();
   let mut elsc = Vec::new();
   for pair in pairs {
-    if pair.as_rule() == Rule::ElseClause {
+    if pair.as_rule() == Rule::ElseIfClause {
+      let mut elseif = pair.into_inner();
+      let cond = build_ast_from_boolean_expr(elseif.next().unwrap().into_inner(), ps);
+      let (sbody, selsc) = build_ast_from_if_body(elseif, ps);
+      elsc = vec![Statement::If(cond, sbody, selsc)];
+
+    } else if pair.as_rule() == Rule::ElseClause {
       elsc = build_ast_from_body(pair.into_inner(), ps);
+
     } else {
       body.push(build_ast_from_statement(pair.into_inner(), ps));
     }

@@ -181,6 +181,18 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
       return (expr_stmt, n);
     }
 
+    Statement::DerefArrayAssignment(name, index, op, value) => {
+      let p = Symbol(sn);
+      let a = Expr::Index(Box::new(Expr::Ident(name)), Box::new(index));
+      return simplify_body(vec![
+        Statement::LetTemp(p),
+        Statement::Assignment(name, AssignmentOperator::Eq, a),
+        Statement::ArrayAssignment(p, Expr::Word(Word::Unsigned(0)), AssignmentOperator::Eq, value),
+        Statement::Unlet(p),
+      ],
+      sn+1);
+    }
+
     Statement::ArrayAssignment(name, Expr::Ident(index), AssignmentOperator::Eq, Expr::Ident(vx)) => {
       return (vec![Statement::ArrayAssignmentSym(name, index, vx)], sn);
     }

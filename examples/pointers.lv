@@ -1,0 +1,8 @@
+global word PTR = 1
+
+function main
+  let reg p = &PTR
+  *p = 2
+  @println(*p)
+end
+  

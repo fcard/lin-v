@@ -49,6 +49,7 @@ pub enum Statement {
   ArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),
   ArrayAssignmentSym(Symbol, Symbol, Symbol),
   ArrayAssignmentWord(Symbol, Word, Symbol),
+  DerefArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),
   Goto(Symbol),
   Label(Symbol),
   Return(Vec<Expr>),

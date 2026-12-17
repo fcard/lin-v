@@ -11,7 +11,6 @@ end
 
 function mergesort(array, n)
   mergesort:aux(array, 0, n)
-  return
 end
 
 function mergesort:aux(array, start, fin)
@@ -23,7 +22,6 @@ function mergesort:aux(array, start, fin)
   mergesort:aux(array, start, mid)
   mergesort:aux(array, mid, fin)
   merge(array, start, mid, fin)
-  return
 end
 
 function merge(array, start, mid, fin)
@@ -59,6 +57,4 @@ function merge(array, start, mid, fin)
     k -= 1
     fin -= 1
   end
-
-  return
 end

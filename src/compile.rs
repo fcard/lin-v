@@ -19,6 +19,7 @@ struct LowerState {
   variables: HashMap<Symbol, Var>,
   temp_registers: Vec<Register>,
   saved_registers: Vec<Register>,
+  end_label: Symbol,
   symbol_n: usize,
   max_reg: usize,
   reg_n: usize,
@@ -114,11 +115,15 @@ impl Iterator for InstructionIter {
 }
 
 impl LowerState {
-  fn new(variables: HashMap<Symbol, Var>, temp_registers: Vec<Register>, saved_registers: Vec<Register>, symbol_n: usize, max_reg: usize, reg_n: usize, saved: HashMap<Symbol,bool>) -> Self {
+  fn new(variables: HashMap<Symbol, Var>, temp_registers: Vec<Register>,
+         saved_registers: Vec<Register>, end_label: Symbol,
+         symbol_n: usize, max_reg: usize, reg_n: usize,
+         saved: HashMap<Symbol,bool>) -> Self {
     return LowerState {
       variables,
       temp_registers,
       saved_registers,
+      end_label,
       symbol_n,
       max_reg,
       reg_n,
@@ -402,6 +407,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
     let body = function.body;
     let mut areg = vec![A7,A6,A5,A4,A3,A2,A1,A0];
     let saved = function.saved.clone();
+    let end = Symbol(symbol_n);
 
     let mut saved_args = Instructions::new();
     for arg in args {
@@ -415,7 +421,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
       }
     }
 
-    let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, symbol_n, 0, 0, saved), body);
+    let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, end, symbol_n+1, 0, 0, saved), body);
     symbol_n = ls.symbol_n;
     instructions.push(Instruction::Label(name));
     let n = function.saved.len() + ls.max_reg;
@@ -427,6 +433,14 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
     }
     instructions.append(saved_args);
     instructions.append(lbody);
+    instructions.push(Instruction::Label(end));
+    instructions.push(Instruction::LW(RA, SP, 0));
+    for i in 0..n {
+      let sx = saved_registers[11-i];
+      instructions.push(Instruction::LW(sx, SP, i16::try_from(4 * (i+1)).unwrap()));
+    }
+    instructions.push(Instruction::AddI(SP, SP, i16::try_from(4 * (n+1)).unwrap()));
+    instructions.push(Instruction::JALR(Zero, RA, 0));
   }
 
   return (data_res, instructions.into_iter().collect(), Symbol(*main));
@@ -461,6 +475,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
         result.append(b.suffix);
       }
+
       Statement::LetTemp(name) => {
         if let Some(reg) = ls.pop_register(ls.saved.contains_key(&name)) {
           ls.variables.insert(name, Var::LocalReg(reg));
@@ -468,6 +483,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           panic!("all registers used up!");
         }
       }
+
       Statement::Unlet(name) => {
         match ls.variables.remove(&name) {
           Some(Var::LocalReg(reg)) => {
@@ -1186,15 +1202,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             panic!("variable not defined");
           }
         }
-        result.push(Instruction::LW(RA, SP, 0));
-        let saved = vec![S11, S10, S9, S8, S7, S6, S5, S4, S3, S2, S1, S0];
-        let n = ls.saved.len() + ls.max_reg;
-        for i in 0..n {
-          let sx = saved[11-i];
-          result.push(Instruction::LW(sx, SP, i16::try_from(4 * (i+1)).unwrap()));
-        }
-        result.push(Instruction::AddI(SP, SP, i16::try_from(4 * (n+1)).unwrap()));
-        result.push(Instruction::JALR(Zero, RA, 0));
+        result.push(Instruction::JAL(Zero, ls.end_label));
       }
 
       Statement::Call(name, args) => {

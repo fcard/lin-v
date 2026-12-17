@@ -11,7 +11,7 @@ mod compile;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let src = "
-    function f(x,y)
+    function main(x,y)
       label k
       let reg a = x * 2
       if (x < 1) && (y < 2)
@@ -44,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
   let args: Vec<String> = env::args().skip(1).collect();
   if args.is_empty() {
-    println!("{}", compile::compile(src, ""));
+    println!("{}", compile::compile(src, "."));
   } else {
     let mut i = 0;
     let mut result = Vec::new();

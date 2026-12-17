@@ -4,6 +4,5 @@ define Y 20
 
 function main
   @print(incfun(X,Y))
-  return
 end
 

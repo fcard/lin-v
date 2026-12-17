@@ -50,12 +50,13 @@ pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usi
           }
         }
       }
-      Statement::If(cond, body) => {
+      Statement::If(cond, body, elsc) => {
         find_saved_in_body(&body, saved, depth+1);
+        find_saved_in_body(&elsc, saved, depth+1);
       }
       Statement::Call(name, params) => {
         for param in params {
-          find_saved_in_expr(param, saved);
+          find_saved_in_param(param, saved);
         }
         for i in 0..params.len().min(saved.args.len()) {
           let arg = saved.args[i];
@@ -74,7 +75,7 @@ pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usi
       }
       Statement::System(name, params) => {
         for param in params {
-          find_saved_in_expr(param, saved);
+          find_saved_in_param(param, saved);
         }
         for i in 0..params.len().min(saved.args.len()) {
           let arg = saved.args[i];
@@ -90,6 +91,15 @@ pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usi
           sip.marked = false;
         }
         find_saved_in_expr(value, saved);
+      }
+      Statement::ArrayAssignmentSym(name, index, value) => {
+        find_saved_in_expr(&Expr::Ident(*name), saved);
+        find_saved_in_expr(&Expr::Ident(*index), saved);
+        find_saved_in_expr(&Expr::Ident(*value), saved);
+      }
+      Statement::ArrayAssignmentWord(name, index, value) => {
+        find_saved_in_expr(&Expr::Ident(*name), saved);
+        find_saved_in_expr(&Expr::Ident(*value), saved);
       }
       Statement::Return(values) => {
         for value in values {
@@ -118,6 +128,28 @@ fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
     }
     Expr::Unary(op, rhs) => {
       find_saved_in_expr(&rhs, saved);
+    }
+    _ => {}
+  }
+}
+
+fn find_saved_in_param(expr: &Expr, saved: &mut SavedMap) {
+  match expr {
+    Expr::Ident(p) => {
+      if let Some(si) = saved.map.get_mut(&p) {
+        let mut sip = si.last_mut().unwrap();
+        if sip.marked || sip.param {
+          let px = sip.param || saved.saved.get(&p).cloned().unwrap_or(false); 
+          saved.saved.insert(*p, px);
+        }
+      }
+    }
+    Expr::Binary(lhs, op, rhs) => {
+      find_saved_in_param(&lhs, saved);
+      find_saved_in_param(&rhs, saved);
+    }
+    Expr::Unary(op, rhs) => {
+      find_saved_in_param(&rhs, saved);
     }
     _ => {}
   }

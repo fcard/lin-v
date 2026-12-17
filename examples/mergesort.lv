@@ -10,7 +10,8 @@ function main
 end
 
 function mergesort(array, n)
-  margesort:aux(array, 0, n)
+  mergesort:aux(array, 0, n)
+  return
 end
 
 function mergesort:aux(array, start, fin)
@@ -22,12 +23,15 @@ function mergesort:aux(array, start, fin)
   mergesort:aux(array, start, mid)
   mergesort:aux(array, mid, fin)
   merge(array, start, mid, fin)
+  return
 end
 
-function merge(array, start, mid, end)
-  let reg i = 0
+function merge(array, start, mid, fin)
+  let reg i = start
   let reg j = mid
   let reg k = 0
+
+  @print(9)
 
   while (i < mid) && (j < fin)
     if array[i] < array[j]
@@ -39,6 +43,8 @@ function merge(array, start, mid, end)
     end
     k += 1
   end
+
+  @print(8)
 
   while i < mid
     BUFFER[k] = array[i]
@@ -52,8 +58,13 @@ function merge(array, start, mid, end)
     k += 1
   end
 
+  @print(7)
+
   while k > 0
-    array[k-1] = BUFFER[k-1]
+    array[fin-1] = BUFFER[k-1]
     k -= 1
+    fin -= 1
   end
+  @print(6)
+  return
 end

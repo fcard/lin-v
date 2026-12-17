@@ -37,7 +37,7 @@ pub enum GlobalValue {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Statement {
-  If(BooleanExpr, Vec<Statement>),
+  If(BooleanExpr, Vec<Statement>, Vec<Statement>),
   While(BooleanExpr, Vec<Statement>),
   ForInt(Symbol, Expr, Expr, Vec<Statement>),
   ForArray(Symbol, Expr, Vec<Statement>),
@@ -46,6 +46,9 @@ pub enum Statement {
   LetTemp(Symbol),
   Unlet(Symbol),
   Assignment(Symbol, AssignmentOperator, Expr),
+  ArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),
+  ArrayAssignmentSym(Symbol, Symbol, Symbol),
+  ArrayAssignmentWord(Symbol, Word, Symbol),
   Goto(Symbol),
   Label(Symbol),
   Return(Vec<Expr>),
@@ -83,7 +86,14 @@ pub enum Expr {
   Word(Word),
   Byte(Byte),
   Call(Symbol, Vec<Expr>),
+  Index(Box<Expr>, Box<Expr>),
+  IndexSym(Symbol, Symbol),
+  IndexWord(Symbol, Word),
   Ret(usize),
+  Reference(Symbol),
+  RefIndex(Symbol, Box<Expr>),
+  RefIndexSym(Symbol, Symbol),
+  RefIndexWord(Symbol, Word),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

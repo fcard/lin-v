@@ -129,9 +129,6 @@ impl LowerState {
 
   fn peek_register(&mut self) -> Option<Register> {
     if let Some(register) = self.temp_registers.last() {
-      if self.reg_n == self.max_reg {
-        self.max_reg = self.reg_n + 1;
-      }
       return Some(register.clone());
     } else {
       return None;
@@ -140,20 +137,35 @@ impl LowerState {
 
   fn peek2_register(&mut self) -> Option<(Register,Register)> {
     if let (Some(r0), Some(r1)) = (self.temp_registers.last(), self.temp_registers.get(self.temp_registers.len()-2)) {
-      if self.reg_n >= self.max_reg - 1 {
-        self.max_reg = self.reg_n + 2;
-      }
       return Some((r0.clone(), r1.clone()));
     } else {
       return None;
     }
   }
 
-  fn pop_register(&mut self, saved: bool) -> Option<Register> {
-    if let Some(register) = if saved {self.saved_registers.pop()} else {self.temp_registers.pop()} {
-      if self.reg_n == self.max_reg {
-        self.max_reg = self.reg_n + 1;
+  fn push_register(&mut self, sym: Symbol, reg: Register) {
+    use Register::*;
+    match reg {
+      T0|T1|T2|T3|T4|T5|T6 => self.temp_registers.push(reg),
+      S0|S1|S2|S3|S4|S5|S6|S7|S8|S9|S10|S11 => {
+        self.saved_registers.push(reg);
+        if !self.saved.contains_key(&sym) {
+          self.reg_n -= 1;
+        }
       }
+      _ => panic!("invalid register in unlet")
+    }
+  }
+
+  fn pop_register(&mut self, mut saved: bool) -> Option<Register> {
+    if !saved && self.temp_registers.is_empty() {
+      saved = true;
+      self.reg_n += 1;
+      if self.reg_n > self.max_reg {
+        self.max_reg = self.reg_n;
+      }
+    }
+    if let Some(register) = if saved {self.saved_registers.pop()} else {self.temp_registers.pop()} {
       return Some(register);
     } else {
       return None;
@@ -402,7 +414,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
     let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, symbol_n, 0, 0, saved), body);
     symbol_n = ls.symbol_n;
     instructions.push(Instruction::Label(name));
-    let n = function.saved.len();
+    let n = function.saved.len() + ls.max_reg;
     instructions.push(Instruction::AddI(SP, SP, -i16::try_from(4 * (n+1)).unwrap()));
     instructions.push(Instruction::SW(RA, SP, 0));
     for i in 0..n {
@@ -420,15 +432,18 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
   let mut result = Instructions::new();
   for stmt in ast {
     match stmt {
-      Statement::If(condition, body) => {
+      Statement::If(condition, body, elsc) => {
         let elabel = Symbol(ls.symbol_n);
         ls.symbol_n += 1;
 
         let (b,n0) = lower_boolean_expr(ls.clone(), condition, elabel);
-        let (p,n1) = lower_body(ls.clone(), body);
+        let (p,n1) = lower_body(n0, body);
+        let (q,n2) = lower_body(n1, elsc);
+        ls.update(n2);
       
         result.append(b.prefix);
         result.append(b.branch);
+        result.append(q);
         result.append(b.bstart);
         result.append(p);
         result.push(Instruction::Label(elabel));
@@ -444,12 +459,7 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
       Statement::Unlet(name) => {
         match ls.variables.remove(&name) {
           Some(Var::LocalReg(reg)) => {
-            use Register::*;
-            match reg {
-              T0|T1|T2|T3|T4|T5|T6 => ls.temp_registers.push(reg),
-              S0|S1|S2|S3|S4|S5|S6|S7|S8|S9|S10|S11 => ls.saved_registers.push(reg),
-              _ => panic!("invalid register in unlet")
-            }
+            ls.push_register(name, reg);
           }
           Some(_) => {
             panic!("cannot unlet non-register variable at this moment");
@@ -457,6 +467,172 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
           None => {}
         }
       }
+
+      Statement::ArrayAssignmentSym(name, index, value) => {
+        let nx = ls.variables.get(&name).cloned().unwrap();
+        let ix = ls.variables.get(&index).cloned().unwrap();
+        let vx = ls.variables.get(&value).cloned().unwrap();
+
+        match (nx, ix, vx) {
+          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            if let Some(rt) = ls.peek_register() {
+              result.push(Instruction::SLLI(rt, rs1, 2));
+              result.push(Instruction::Add(rt, rd, rt));
+              result.push(Instruction::SW(rs2, rt, 0));
+            } else {
+              result.push(Instruction::Add(rd, rd, rs1));
+              result.push(Instruction::Add(rd, rd, rs1));
+              result.push(Instruction::Add(rd, rd, rs1));
+              result.push(Instruction::Add(rd, rd, rs1));
+              result.push(Instruction::SW(rs2, rd, 0));
+              result.push(Instruction::Sub(rd, rd, rs1));
+              result.push(Instruction::Sub(rd, rd, rs1));
+              result.push(Instruction::Sub(rd, rd, rs1));
+              result.push(Instruction::Sub(rd, rd, rs1));
+            }
+          }
+          (Var::Global, Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            if let Some((rt1,rt2)) = ls.peek2_register() {
+              result.push(Instruction::LA(rt1, name));
+              result.push(Instruction::SLLI(rt2, rs1, 2));
+              result.push(Instruction::Add(rt2, rt2, rt1));
+              result.push(Instruction::SW(rs2, rt2, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SLLI(Register::T1, rs1, 2));
+              result.push(Instruction::Add(Register::T1, Register::T1, Register::T0));
+              result.push(Instruction::SW(rs2, Register::T1, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+
+          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::Global) => {
+            if let Some((rt1,rt2)) = ls.peek2_register() {
+              result.push(Instruction::SLLI(rt2, rs1, 2));
+              result.push(Instruction::Add(rt2, rt2, rd));
+              result.push(Instruction::LA(rt1, value));
+              result.push(Instruction::LW(rt1, rt1, 0));
+              result.push(Instruction::SW(rt1, rt2, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+
+              result.push(Instruction::SLLI(Register::T1, rs1, 2));
+              result.push(Instruction::Add(Register::T1, Register::T1, rd));
+              result.push(Instruction::LA(Register::T0, value));
+              result.push(Instruction::LW(Register::T0, Register::T0, 0));
+              result.push(Instruction::SW(Register::T0, Register::T1, 0));
+
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+
+          (Var::Global, Var::LocalReg(rs1), Var::Global) => {
+            if let Some((rt1,rt2)) = ls.peek2_register() {
+              result.push(Instruction::LA(rt1, name));
+              result.push(Instruction::SLLI(rt2, rs1, 2));
+              result.push(Instruction::Add(rt2, rt2, rt1));
+              result.push(Instruction::LA(rt1, value));
+              result.push(Instruction::LW(rt1, rt1, 0));
+              result.push(Instruction::SW(rt1, rt2, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SLLI(Register::T1, rs1, 2));
+              result.push(Instruction::Add(Register::T1, Register::T1, Register::T0));
+              result.push(Instruction::LA(Register::T0, value));
+              result.push(Instruction::LW(Register::T0, Register::T0, 0));
+              result.push(Instruction::SW(Register::T0, Register::T1, 0));
+
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          _ => todo!()
+        }
+      }
+
+      Statement::ArrayAssignmentWord(name, index, value) => {
+        let nx = ls.variables.get(&name).cloned().unwrap();
+        let vx = ls.variables.get(&value).cloned().unwrap();
+        let ix = match index {
+          Word::Signed(n) => i16::try_from(n).unwrap(),
+          Word::Unsigned(n) => i16::try_from(n).unwrap(),
+        };
+
+        match (nx, vx) {
+          (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
+            result.push(Instruction::SW(rs1, rd, 4*ix));
+          }
+          (Var::Global, Var::LocalReg(rs)) => {
+            if let Some(rt) = ls.peek_register() {
+              result.push(Instruction::LA(rt, name));
+              result.push(Instruction::SW(rs, rt, 4*ix));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(rs, Register::T0, 4*ix));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 4));
+            }
+          }
+
+          (Var::LocalReg(rd), Var::Global) => {
+            if let Some(rt) = ls.peek_register() {
+              result.push(Instruction::LA(rt, value));
+              result.push(Instruction::LW(rt, rt, 0));
+              result.push(Instruction::SW(rt, rd, 4*ix));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+
+              result.push(Instruction::LA(Register::T0, value));
+              result.push(Instruction::LW(Register::T0, Register::T0, 0));
+              result.push(Instruction::SW(Register::T0, rd, 4*ix));
+
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 4));
+            }
+          }
+
+          (Var::Global, Var::Global) => {
+            if let Some((rt1,rt2)) = ls.peek2_register() {
+              result.push(Instruction::LA(rt1, name));
+              result.push(Instruction::LA(rt2, value));
+              result.push(Instruction::LW(rt2, rt2, 0));
+              result.push(Instruction::SW(rt2, rt1, 4*ix));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::LA(Register::T1, value));
+              result.push(Instruction::LW(Register::T1, Register::T1, 0));
+              result.push(Instruction::SW(Register::T1, Register::T0, 4*ix));
+
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          _ => todo!()
+        }
+      }
+
       Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ident(p)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let px = ls.variables.get(&p).cloned().unwrap();
@@ -513,6 +689,278 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
           }
         }
       }
+
+      Statement::Assignment(name, AssignmentOperator::Eq, Expr::RefIndexSym(array,index)) => {
+        let nx = ls.variables.get(&name).cloned().unwrap();
+        let ax = ls.variables.get(&array).cloned().unwrap();
+        let ix = ls.variables.get(&index).cloned().unwrap();
+        match (nx, ax, ix) {
+          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            result.push(Instruction::SLLI(rd, rs2, 2));
+            result.push(Instruction::Add(rd, rs1, rd));
+          }
+          (Var::LocalReg(rd), Var::Global, Var::LocalReg(rs)) => {
+            if let Some(rt) = ls.peek_register() {
+              result.push(Instruction::LA(rt, array));
+              result.push(Instruction::SLLI(rd, rs, 2));
+              result.push(Instruction::Add(rd, rt, rd));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::SLLI(rd, rs, 2));
+              result.push(Instruction::Add(rd, Register::T0, rd));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 4));
+            }
+          }
+          (Var::Global, Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::SLLI(rd2, rs2, 2));
+              result.push(Instruction::Add(rd2, rs1, rd2));
+              result.push(Instruction::LA(rd1, name));
+              result.push(Instruction::SW(rd2, rd1, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::SLLI(Register::T1, rs2, 2));
+              result.push(Instruction::Add(Register::T1, Register::T1, rs1));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(Register::T1, Register::T0, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          (Var::Global, Var::Global, Var::LocalReg(rs2)) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::LA(rd1, array));
+              result.push(Instruction::SLLI(rd2, rs2, 2));
+              result.push(Instruction::Add(rd2, rd1, rd2));
+              result.push(Instruction::LA(rd1, name));
+              result.push(Instruction::SW(rd2, rd1, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::SLLI(Register::T1, rs2, 2));
+              result.push(Instruction::Add(Register::T1, Register::T1, Register::T0));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(Register::T1, Register::T0, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          _ => todo!()
+        }
+      }
+
+      Statement::Assignment(name, AssignmentOperator::Eq, Expr::RefIndexWord(array,index)) => {
+        let nx = ls.variables.get(&name).cloned().unwrap();
+        let ax = ls.variables.get(&array).cloned().unwrap();
+        let ix = match index {
+          Word::Signed(i) => i16::try_from(i).unwrap(),
+          Word::Unsigned(i) => i16::try_from(i).unwrap()
+        };
+        match (nx, ax) {
+          (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
+            result.push(Instruction::AddI(rd, rs1, ix*4));
+          }
+          (Var::LocalReg(rd), Var::Global) => {
+            if let Some(rt) = ls.peek_register() {
+              result.push(Instruction::LA(rt, array));
+              result.push(Instruction::AddI(rd, rt, ix*4));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::AddI(rd, Register::T0, ix*4));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 4));
+            }
+          }
+          (Var::Global, Var::LocalReg(rs1)) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::AddI(rd2, rs1, ix*4));
+              result.push(Instruction::LA(rd1, name));
+              result.push(Instruction::SW(rd2, rd1, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::T1, rs1, ix*4));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(Register::T1, Register::T0, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          (Var::Global, Var::Global) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::LA(rd1, array));
+              result.push(Instruction::AddI(rd1, rd1, ix*4));
+              result.push(Instruction::LA(rd2, name));
+              result.push(Instruction::SW(rd1, rd2, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::AddI(Register::T0, Register::T0, ix*4));
+              result.push(Instruction::LA(Register::T1, name));
+              result.push(Instruction::SW(Register::T0, Register::T1, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          _ => todo!()
+        }
+      }
+
+      Statement::Assignment(name, AssignmentOperator::Eq, Expr::IndexSym(array,index)) => {
+        let nx = ls.variables.get(&name).cloned().unwrap();
+        let ax = ls.variables.get(&array).cloned().unwrap();
+        let ix = ls.variables.get(&index).cloned().unwrap();
+        match (nx, ax, ix) {
+          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            result.push(Instruction::SLLI(rd, rs2, 2));
+            result.push(Instruction::Add(rd, rs1, rd));
+            result.push(Instruction::LW(rd, rd, 0));
+          }
+          (Var::LocalReg(rd), Var::Global, Var::LocalReg(rs)) => {
+            if let Some(rt) = ls.peek_register() {
+              result.push(Instruction::LA(rt, array));
+              result.push(Instruction::SLLI(rd, rs, 2));
+              result.push(Instruction::Add(rd, rt, rd));
+              result.push(Instruction::LW(rd, rd, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::SLLI(rd, rs, 2));
+              result.push(Instruction::Add(rd, Register::T0, rd));
+              result.push(Instruction::LW(rd, rd, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 4));
+            }
+          }
+          (Var::Global, Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::SLLI(rd2, rs2, 2));
+              result.push(Instruction::Add(rd2, rs1, rd2));
+              result.push(Instruction::LW(rd2, rd2, 0));
+              result.push(Instruction::LA(rd1, name));
+              result.push(Instruction::SW(rd2, rd1, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::SLLI(Register::T1, rs2, 2));
+              result.push(Instruction::Add(Register::T1, Register::T1, rs1));
+              result.push(Instruction::LW(Register::T1, Register::T1, 0));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(Register::T1, Register::T0, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          (Var::Global, Var::Global, Var::LocalReg(rs2)) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::LA(rd1, array));
+              result.push(Instruction::SLLI(rd2, rs2, 2));
+              result.push(Instruction::Add(rd2, rd1, rd2));
+              result.push(Instruction::LW(rd2, rd2, 0));
+              result.push(Instruction::LA(rd1, name));
+              result.push(Instruction::SW(rd2, rd1, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::SLLI(Register::T1, rs2, 2));
+              result.push(Instruction::Add(Register::T1, Register::T1, Register::T0));
+              result.push(Instruction::LW(Register::T1, Register::T1, 0));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(Register::T1, Register::T0, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          _ => todo!()
+        }
+      }
+
+      Statement::Assignment(name, AssignmentOperator::Eq, Expr::IndexWord(array,index)) => {
+        let nx = ls.variables.get(&name).cloned().unwrap();
+        let ax = ls.variables.get(&array).cloned().unwrap();
+        let ix = match index {
+          Word::Signed(i) => i16::try_from(i).unwrap(),
+          Word::Unsigned(i) => i16::try_from(i).unwrap()
+        };
+        match (nx, ax) {
+          (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
+            result.push(Instruction::LW(rd, rs1, ix*4));
+          }
+          (Var::LocalReg(rd), Var::Global) => {
+            if let Some(rt) = ls.peek_register() {
+              result.push(Instruction::LA(rt, array));
+              result.push(Instruction::LW(rd, rt, ix*4));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -4));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::LW(rd, Register::T0, ix*4));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 4));
+            }
+          }
+          (Var::Global, Var::LocalReg(rs1)) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::LW(rd2, rs1, ix*4));
+              result.push(Instruction::LA(rd1, name));
+              result.push(Instruction::SW(rd2, rd1, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::LW(Register::T1, rs1, ix*4));
+              result.push(Instruction::LA(Register::T0, name));
+              result.push(Instruction::SW(Register::T1, Register::T0, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          (Var::Global, Var::Global) => {
+            if let Some((rd1,rd2)) = ls.peek2_register() {
+              result.push(Instruction::LA(rd1, array));
+              result.push(Instruction::LW(rd1, rd1, ix*4));
+              result.push(Instruction::LA(rd2, name));
+              result.push(Instruction::SW(rd1, rd2, 0));
+            } else {
+              result.push(Instruction::AddI(Register::SP, Register::SP, -8));
+              result.push(Instruction::SW(Register::T0, Register::SP, 0));
+              result.push(Instruction::SW(Register::T1, Register::SP, 4));
+              result.push(Instruction::LA(Register::T0, array));
+              result.push(Instruction::LW(Register::T0, Register::T0, ix*4));
+              result.push(Instruction::LA(Register::T1, name));
+              result.push(Instruction::SW(Register::T0, Register::T1, 0));
+              result.push(Instruction::LW(Register::T0, Register::SP, 0));
+              result.push(Instruction::LW(Register::T1, Register::SP, 4));
+              result.push(Instruction::AddI(Register::SP, Register::SP, 8));
+            }
+          }
+          _ => todo!()
+        }
+      }
+
       Statement::Assignment(name, AssignmentOperator::Eq, Expr::Word(word)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let wx;
@@ -725,7 +1173,7 @@ pub fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, Low
         }
         result.push(Instruction::LW(RA, SP, 0));
         let saved = vec![S11, S10, S9, S8, S7, S6, S5, S4, S3, S2, S1, S0];
-        let n = ls.saved.len();
+        let n = ls.saved.len() + ls.max_reg;
         for i in 0..n {
           let sx = saved[11-i];
           result.push(Instruction::LW(sx, SP, i16::try_from(4 * (i+1)).unwrap()));
@@ -917,8 +1365,8 @@ pub fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -
     BooleanExpr::Not(negated) => {
       return lower_negated_boolean_expr(ls.clone(), *negated, label);
     }
-    _ => {
-      panic!("lowering failed");
+    a => {
+      panic!("lowering failed: {:?}", a);
     }
   }
   return (Branch { prefix, branch, bstart, suffix }, ls)

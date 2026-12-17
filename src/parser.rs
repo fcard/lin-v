@@ -153,7 +153,7 @@ fn build_ast_from_word(mut pair: Pairs<Rule>) -> Word {
     Rule::SignedWord => {
       return Word::Signed(word.as_str().parse().unwrap());
     }
-    _ => unreachable!()
+    _ => panic!("{:?}", word.as_rule()) // unreachable!()
   }
 }
 
@@ -177,7 +177,7 @@ fn build_ast_from_string(mut pair: Pairs<Rule>) -> String {
 fn build_ast_from_word_array(mut pair: Pairs<Rule>) -> Vec<Word> {
   let mut words = Vec::new();
   while let Some(word) = pair.next() {
-    words.push(build_ast_from_word(Pairs::single(word)));
+    words.push(build_ast_from_word(word.into_inner()));
   }
   return words;
 }
@@ -202,8 +202,8 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
     Rule::IfStatement => {
       let mut stmt = npair.into_inner();
       let condition = build_ast_from_boolean_expr(stmt.next().unwrap().into_inner(), ps);
-      let body = build_ast_from_body(stmt, ps);
-      return Statement::If(condition, body);
+      let (body, elsc) = build_ast_from_if_body(stmt, ps);
+      return Statement::If(condition, body, elsc);
     }
     Rule::WhileLoop => {
       let mut stmt = npair.into_inner();
@@ -247,7 +247,16 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
     Rule::Assignment => {
       let mut stmt = npair.into_inner();
       let name = get_next_symbol!(stmt);
-      let op_pair = stmt.next().unwrap();
+      let op_pair;
+      let ex_pair;
+      let next_pair = stmt.next().unwrap(); 
+      if next_pair.as_rule() == Rule::AssignmentOperator {
+        op_pair = next_pair;
+        ex_pair = None;
+      } else {
+        op_pair = stmt.next().unwrap(); 
+        ex_pair = Some(next_pair);
+      }
       let op = match op_pair.as_str() {
         "="  => AssignmentOperator::Eq,
         "+=" => AssignmentOperator::Add,
@@ -261,7 +270,12 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         _ => unreachable!()
       };
       let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
-      return Statement::Assignment(name, op, value);
+      if let Some(index_pair) = ex_pair {
+        let index = build_ast_from_expr(index_pair.into_inner(), ps);
+        return Statement::ArrayAssignment(name, index, op, value);
+      } else {
+        return Statement::Assignment(name, op, value);
+      }
     }
 
     Rule::Return => {
@@ -328,33 +342,51 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
         return Expr::Ident(name);
       }
     }
+    Rule::RefExpr => {
+      let mut refr = expair.into_inner();
+      let name = get_symbol(refr.next().unwrap().as_str().to_string(), ps);
+      if !refr.is_empty() {
+        let index = build_ast_from_expr(refr.next().unwrap().into_inner(), ps);
+        return Expr::RefIndex(name, Box::new(index));
+      } else {
+        return Expr::Reference(name);
+      }
+    }
     Rule::StartsWithTerm => {
       let mut expr = expair.into_inner();
       let lhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
       if !expr.is_empty() {
-        let bop = expr.next().unwrap();
-        let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
-        let op = match bop.as_str() {
-          "+" => BinaryOperator::Add,
-          "-" => BinaryOperator::Sub,
-          "*" => BinaryOperator::Mul,
-          "/" => BinaryOperator::Div,
-          "%" => BinaryOperator::Rem,
-          "<<" => BinaryOperator::LSh,
-          ">>" => BinaryOperator::RSh,
-          "|" => BinaryOperator::Or,
-          "&" => BinaryOperator::And,
-          "==" => BinaryOperator::Cmp(ComparisonOperator::Eq),
-          "!=" => BinaryOperator::Cmp(ComparisonOperator::NEq),
-          "<" => BinaryOperator::Cmp(ComparisonOperator::Lt),
-          "<=" => BinaryOperator::Cmp(ComparisonOperator::LEq),
-          ">" => BinaryOperator::Cmp(ComparisonOperator::Gt),
-          ">=" => BinaryOperator::Cmp(ComparisonOperator::GEq),
-          "||" => BinaryOperator::Chain(BooleanChainOperator::Or),
-          "&&" => BinaryOperator::Chain(BooleanChainOperator::And),
-           _ => unreachable!()
-        };
-        return Expr::Binary(Box::new(lhs), op, Box::new(rhs));
+        let continued = expr.next().unwrap();
+        if continued.as_rule() == Rule::BinaryExpr {
+          let mut bin = continued.into_inner();
+          let bop = bin.next().unwrap();
+          let rhs = build_ast_from_term(bin.next().unwrap().into_inner(), ps);
+          let op = match bop.as_str() {
+            "+" => BinaryOperator::Add,
+            "-" => BinaryOperator::Sub,
+            "*" => BinaryOperator::Mul,
+            "/" => BinaryOperator::Div,
+            "%" => BinaryOperator::Rem,
+            "<<" => BinaryOperator::LSh,
+            ">>" => BinaryOperator::RSh,
+            "|" => BinaryOperator::Or,
+            "&" => BinaryOperator::And,
+            "==" => BinaryOperator::Cmp(ComparisonOperator::Eq),
+            "!=" => BinaryOperator::Cmp(ComparisonOperator::NEq),
+            "<" => BinaryOperator::Cmp(ComparisonOperator::Lt),
+            "<=" => BinaryOperator::Cmp(ComparisonOperator::LEq),
+            ">" => BinaryOperator::Cmp(ComparisonOperator::Gt),
+            ">=" => BinaryOperator::Cmp(ComparisonOperator::GEq),
+            "||" => BinaryOperator::Chain(BooleanChainOperator::Or),
+            "&&" => BinaryOperator::Chain(BooleanChainOperator::And),
+             _ => unreachable!()
+          };
+          return Expr::Binary(Box::new(lhs), op, Box::new(rhs));
+        } else {
+          let mut inx = continued.into_inner();
+          let val = build_ast_from_term(inx.next().unwrap().into_inner(), ps);
+          return Expr::Index(Box::new(lhs), Box::new(val));
+        }
       } else {
         return lhs;
       }
@@ -406,7 +438,10 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
     Rule::Expr => {
       return build_ast_from_expr(expair.into_inner(), ps);
     }
-    _ => unreachable!()
+    Rule::StartsWithTerm => {
+      return build_ast_from_expr(Pairs::single(expair), ps);
+    }
+    _ => panic!("{:?}", expair.as_rule()) //unreachable!()
   }
 }
 
@@ -444,9 +479,17 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> B
     }
     Rule::BinaryBooleanExpr => {
       let mut expr = expair.into_inner();
-      let lhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
+      let mut lhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
+      if expr.peek().unwrap().as_rule() == Rule::Index {
+        let index = build_ast_from_expr(expr.next().unwrap().into_inner(), ps);
+        lhs = Expr::Index(Box::new(lhs), Box::new(index));
+      }
       let bop = expr.next().unwrap();
-      let rhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
+      let mut rhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
+      if !expr.is_empty() && expr.peek().unwrap().as_rule() == Rule::Index {
+        let index = build_ast_from_expr(expr.next().unwrap().into_inner(), ps);
+        rhs = Expr::Index(Box::new(rhs), Box::new(index));
+      }
       let op = match bop.as_str() {
         "==" => ComparisonOperator::Eq,
         "!=" => ComparisonOperator::NEq,
@@ -479,6 +522,20 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> B
   }
 }
 
+fn build_ast_from_if_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> (Vec<Statement>, Vec<Statement>) {
+  let mut body = Vec::new();
+  let mut elsc = Vec::new();
+  let mut curr = &mut body;
+  for pair in pairs {
+    if pair.as_rule() == Rule::ElseClause {
+      curr = &mut elsc;
+    } else {
+      curr.push(build_ast_from_statement(pair.into_inner(), ps));
+    }
+  }
+  return (body, elsc);
+}
+
 fn build_ast_from_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Vec<Statement> {
   let mut body = Vec::new();
   for pair in pairs {
@@ -486,4 +543,5 @@ fn build_ast_from_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Vec<State
   }
   return body;
 }
+
 

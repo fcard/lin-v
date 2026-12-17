@@ -30,6 +30,8 @@ Break = _{ ("\r\n" | "\n" | ";")+ | EOI }
 
 WHITESPACE = _{ " " | "\t" | "\r" }
 
+COMMENT = { "#" ~ (!"\n" ~ ANY)* }
+
 WordArray = { "[" ~ (Word ~ ",")* ~ Word ~ ","? ~ "]" }
 ByteArray = { "[" ~ (Byte ~ ",")* ~ Byte ~ ","? ~ "]" }
 
@@ -69,24 +71,29 @@ UnsignedWordHexadecimal = @{ "0x" ~ ('0'..'9' | 'a'..'f' | 'A'..'F'){1,8} }
 UnsignedWordBinary = @{ "0b" ~ ("0" | "1"){1,32} }
 
 Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | Goto | Label | Return | FunctionCall | SystemCall }
-IfStatement = { "if " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
+IfStatement = { "if " ~ BooleanExpr ~ Break ~ Statement* ~ (ElseClause | "end" ~ Break) }
+ElseClause = { "else" ~ Break ~ Statement* ~ "end" ~ Break }
 WhileLoop = { "while " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
 ForLoop = { ForLoopInt | ForLoopArray }
 ForLoopInt = { "for " ~ Identifier ~ "from" ~ Expr ~ "to" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
 ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
 LetStatement = { "let " ~ TypedIdentifier ~ "=" ~ Expr ~ LetBlock? ~ Break }
 LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
-Assignment = { Identifier ~ AssignmentOperator ~ Expr ~ Break }
+Assignment = { Identifier ~ ("[" ~ Expr ~ "]")? ~ AssignmentOperator ~ Expr ~ Break }
 Return = { "return" ~ ((Expr ~ ",")* ~ Expr)? ~ Break }
 Goto = { "goto " ~ Identifier ~ Break }
 Label = { "label " ~ Identifier ~ Break }
 FunctionCall = { Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 SystemCall = { "@" ~ Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 Args = _{ (Expr ~ ",")* ~ Expr }
-AssignmentOperator = { "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
+AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 
-Expr = { StartsWithTerm | UnaryExpr | Identifier | BooleanExpr }
-StartsWithTerm = { Term ~ ((ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term)? }
+Expr = { StartsWithTerm | RefExpr | UnaryExpr | Identifier | BooleanExpr }
+StartsWithTerm = { Term ~ ContinuedExpr? }
+ContinuedExpr = _{ BinaryExpr | Index }
+Index = { "[" ~ Expr ~ "]" }
+RefExpr = { "&" ~ Identifier ~ ("[" ~ Expr ~ "]")? }
+BinaryExpr = { (ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term }
 UnaryExpr = { UnaryOperator ~ Expr }
 Term = { IdentifierOrFunctionCall | Word | ("(" ~ Expr ~ ")") }
 BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
@@ -95,7 +102,7 @@ IdentifierOrFunctionCall = { Identifier ~ FunctionArgs? }
 FunctionArgs = { "(" ~ Args? ~ ")" }
 
 BooleanExpr = { BinaryBooleanExpr | UnaryBooleanExpr | ChainBooleanExpr | AtomicBooleanExpr }
-BinaryBooleanExpr = { Term ~ BooleanOperator ~ Term }
+BinaryBooleanExpr = { Term ~ Index? ~ BooleanOperator ~ Term ~ Index? }
 UnaryBooleanExpr = { "!" ~ AtomicBooleanExpr }
 ChainBooleanExpr = { AtomicBooleanExpr ~ ChainBooleanOperator ~ AtomicBooleanExpr }
 AtomicBooleanExpr = { BooleanLiteral | Identifier | ( "(" ~ BooleanExpr ~ ")" ) }

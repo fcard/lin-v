@@ -43,10 +43,11 @@ pub fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usi
         }
       }
       Statement::Unlet(p) => {
-        let si = saved.map.get_mut(&p).unwrap();
-        if let Some(dp) = si.last() {
-          if dp.depth == depth {
-            si.pop();
+        if let Some(si) = saved.map.get_mut(&p) {
+          if let Some(dp) = si.last() {
+            if dp.depth == depth {
+              si.pop();
+            }
           }
         }
       }

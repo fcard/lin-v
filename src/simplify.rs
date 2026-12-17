@@ -98,8 +98,8 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
           for i in sn..n {
             unlets.push(Statement::Unlet(Symbol(i)));
           }
-          let mut new_stmt = unlets.clone();
-          let mut new_etmt = unlets.clone();
+          let mut new_stmt = Vec::new();
+          let mut new_etmt = Vec::new();
           let (mut stmt, n) = simplify_body(body, n);
           let (mut etmt, n) = simplify_body(elsc, n);
           new_stmt.append(&mut stmt);
@@ -246,7 +246,8 @@ fn simplify_statement(ast: Statement, mut sn: usize) -> (Vec<Statement>, usize) 
       let mut unlets = Vec::new();
       for value in values {
         let sym = Symbol(sn);
-        let (mut stmt, n) = simplify_expr_with_reg(sym, value, sn);
+        let (mut stmt, n) = simplify_expr_with_reg(sym, value, sn+1);
+        expr_stmt.push(Statement::LetTemp(sym));
         exprs.push(Expr::Ident(sym));
         unlets.push(Statement::Unlet(sym));
         expr_stmt.append(&mut stmt);

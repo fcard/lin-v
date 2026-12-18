@@ -14,5 +14,28 @@ function main
   BARRAY[1] = 20
   @println(BARRAY[0])
   @println(BARRAY[1])
+
+  let reg byte x = &BARRAY[0]
+  let reg byte y = &BARRAY[2]
+
+  @println(x[0])
+  @println(x[1])
+  @println(y[0])
+  @println(y[1])
+
+  x[0] = 30
+  x[1] = 40
+  y[0] = 60
+  y[1] = 80
+
+  @println(x[0])
+  @println(x[1])
+  @println(y[0])
+  @println(y[1])
+
+  @println(BARRAY[0])
+  @println(BARRAY[1])
+  @println(BARRAY[2])
+  @println(BARRAY[3])
 end
 

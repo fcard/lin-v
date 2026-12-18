@@ -43,7 +43,7 @@ pub enum Statement {
   ForArray(Symbol, Expr, Vec<Statement>),
   Let(TypedSymbol, Expr),
   LetBlock(TypedSymbol, Expr, Vec<Statement>),
-  LetTemp(Symbol),
+  LetTemp(Symbol, Type),
   Unlet(Symbol),
   Assignment(Symbol, AssignmentOperator, Expr),
   ArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),

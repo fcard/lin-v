@@ -33,7 +33,7 @@ fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
 fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
-      Statement::LetTemp(p) => {
+      Statement::LetTemp(p,_) => {
         let sip = SavedInfo { saved: false, depth, param: false, marked: false };
         if let Some(si) = saved.map.get_mut(&p) {
           si.push(sip);

@@ -8,7 +8,7 @@ use std::path::PathBuf;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Var {
-  LocalReg(Register),
+  LocalReg(Register, GlobalType),
   LocalPtrExpr(Expr),
   LocalPtrOffset(Symbol,i16),
   Global(GlobalType),
@@ -448,10 +448,10 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
       let ax = areg.pop().unwrap();
       if saved.get(&arg).cloned().unwrap_or(false) {
         let sx = sreg.pop().unwrap();
-        vars.insert(arg, Var::LocalReg(sx));
+        vars.insert(arg, Var::LocalReg(sx,GlobalType::Word));
         saved_args.push(Instruction::Add(sx, ax, Zero));
       } else {
-        vars.insert(arg, Var::LocalReg(ax));
+        vars.insert(arg, Var::LocalReg(ax,GlobalType::Word));
       }
     }
 
@@ -510,9 +510,14 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         result.append(b.suffix);
       }
 
-      Statement::LetTemp(name) => {
+      Statement::LetTemp(name, t) => {
         if let Some(reg) = ls.pop_register(ls.saved.contains_key(&name)) {
-          ls.variables.insert(name, Var::LocalReg(reg));
+          let gt = match t {
+            Type::RegWord => GlobalType::Word,
+            Type::RegByte => GlobalType::Byte,
+            _ => todo!()
+          };
+          ls.variables.insert(name, Var::LocalReg(reg, gt));
         } else {
           panic!("all registers used up!");
         }
@@ -520,7 +525,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
       Statement::Unlet(name) => {
         match ls.variables.remove(&name) {
-          Some(Var::LocalReg(reg)) => {
+          Some(Var::LocalReg(reg,_)) => {
             ls.push_register(name, reg);
           }
           Some(_) => {
@@ -536,12 +541,12 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         let vx = ls.variables.get(&value).cloned().unwrap();
 
         match (nx, ix, vx) {
-          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+          (Var::LocalReg(rd,t), Var::LocalReg(rs1,_), Var::LocalReg(rs2,_)) => {
             if let Some(rt) = ls.peek_register() {
-              result.push(Instruction::SLLI(rt, rs1, 2));
+              result.push(Instruction::ix(t, rt, rs1));
               result.push(Instruction::Add(rt, rd, rt));
-              result.push(Instruction::SW(rs2, rt, 0));
-            } else {
+              result.push(Instruction::sx(t, rs2, rt, 0));
+            } else if t == GlobalType::Word {
               result.push(Instruction::Add(rd, rd, rs1));
               result.push(Instruction::Add(rd, rd, rs1));
               result.push(Instruction::Add(rd, rd, rs1));
@@ -551,9 +556,14 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               result.push(Instruction::Sub(rd, rd, rs1));
               result.push(Instruction::Sub(rd, rd, rs1));
               result.push(Instruction::Sub(rd, rd, rs1));
+            } else if t == GlobalType::Byte {
+              result.push(Instruction::Add(rd, rd, rs1));
+              result.push(Instruction::SB(rs2, rd, 0));
+              result.push(Instruction::Sub(rd, rd, rs1));
             }
           }
-          (Var::Global(t), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+
+          (Var::Global(t), Var::LocalReg(rs1,_), Var::LocalReg(rs2,_)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
               r.push(Instruction::LA(rt1, name));
               r.push(Instruction::ix(t, rt2, rs1));
@@ -562,17 +572,17 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             });
           }
 
-          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::Global(vt)) => {
+          (Var::LocalReg(rd,t), Var::LocalReg(rs1,_), Var::Global(vt)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::SLLI(rt2, rs1, 2));
+              r.push(Instruction::ix(t, rt2, rs1));
               r.push(Instruction::Add(rt2, rt2, rd));
               r.push(Instruction::LA(rt1, value));
               r.push(Instruction::lx(vt, rt1, rt1, 0));
-              r.push(Instruction::SW(rt1, rt2, 0));
+              r.push(Instruction::sx(t, rt1, rt2, 0));
             });
           }
 
-          (Var::Global(t), Var::LocalReg(rs1), Var::Global(vt)) => {
+          (Var::Global(t), Var::LocalReg(rs1,_), Var::Global(vt)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
               r.push(Instruction::LA(rt1, name));
               r.push(Instruction::ix(t, rt2, rs1));
@@ -596,21 +606,21 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         };
 
         match (nx, vx) {
-          (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
-            result.push(Instruction::SW(rs1, rd, 4*ix));
+          (Var::LocalReg(rd,t), Var::LocalReg(rs1,_)) => {
+            result.push(Instruction::asx(t, rs1, rd, ix));
           }
-          (Var::Global(t), Var::LocalReg(rs)) => {
+          (Var::Global(t), Var::LocalReg(rs,_)) => {
             ls.with_register(&mut result,  |r,rt| {
               r.push(Instruction::LA(rt, name));
               r.push(Instruction::asx(t, rs, rt, ix));
             });
           }
 
-          (Var::LocalReg(rd), Var::Global(vt)) => {
+          (Var::LocalReg(rd,t), Var::Global(vt)) => {
             ls.with_register(&mut result, |r,rt| {
               r.push(Instruction::LA(rt, value));
               r.push(Instruction::lx(vt, rt, rt, 0));
-              r.push(Instruction::SW(rt, rd, 4*ix));
+              r.push(Instruction::asx(t, rt, rd, ix));
             });
           }
 
@@ -630,33 +640,33 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         let nx = ls.variables.get(&name).cloned().unwrap();
         let px = ls.variables.get(&p).cloned().unwrap();
         match (nx, px) {
-          (Var::LocalReg(rd), Var::LocalReg(rs)) => {
+          (Var::LocalReg(rd,_), Var::LocalReg(rs,_)) => {
             result.push(Instruction::Add(rd, rs, Register::Zero));
           }
-          (Var::LocalReg(rd), Var::Global(t)) => {
+          (Var::LocalReg(rd,_), Var::Global(t)) => {
             result.push(Instruction::LA(rd, p));
             result.push(Instruction::lx(t, rd, rd, 0));
           }
-          (Var::LocalReg(rd), Var::LocalPtrOffset(ptr,offset)) => {
+          (Var::LocalReg(rd,_), Var::LocalPtrOffset(ptr,offset)) => {
             result.push(Instruction::LA(rd, ptr));
             result.push(Instruction::LW(rd, rd, offset));
           }
-          (Var::LocalReg(_rd), Var::LocalPtrExpr(_expr)) => {
+          (Var::LocalReg(_rd,_), Var::LocalPtrExpr(_expr)) => {
             panic!("cannot compile with generic pointer expression at this moment");
           }
-          (Var::Global(t), Var::LocalReg(rs)) => {
+          (Var::Global(t), Var::LocalReg(rs,_)) => {
             ls.with_register(&mut result, |r,rt| {
               r.push(Instruction::LA(rt, p));
               r.push(Instruction::sx(t, rs, rt, 0));
             });
           }
-          (Var::LocalPtrOffset(ptr,offset), Var::LocalReg(rs)) => {
+          (Var::LocalPtrOffset(ptr,offset), Var::LocalReg(rs,_)) => {
             ls.with_register(&mut result, |r,rt| {
               r.push(Instruction::LA(rt, ptr));
               r.push(Instruction::SW(rs, rt, offset));
             });
           }
-          (Var::LocalPtrExpr(_), Var::LocalReg(_)) => {
+          (Var::LocalPtrExpr(_), Var::LocalReg(_,_)) => {
             panic!("cannot compile with generic pointer expression at this moment");
           }
           (Var::Global(t), Var::Global(vt)) => {
@@ -678,26 +688,26 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         let ax = ls.variables.get(&array).cloned().unwrap();
         let ix = ls.variables.get(&index).cloned().unwrap();
         match (nx, ax, ix) {
-          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
-            result.push(Instruction::SLLI(rd, rs2, 2));
+          (Var::LocalReg(rd,_), Var::LocalReg(rs1,at), Var::LocalReg(rs2,_)) => {
+            result.push(Instruction::ix(at,rd, rs2));
             result.push(Instruction::Add(rd, rs1, rd));
           }
-          (Var::LocalReg(rd), Var::Global(at), Var::LocalReg(rs)) => {
+          (Var::LocalReg(rd,_), Var::Global(at), Var::LocalReg(rs,_)) => {
             ls.with_register(&mut result, |r,rt| {
               r.push(Instruction::LA(rt, array));
               r.push(Instruction::ix(at, rd, rs));
               r.push(Instruction::Add(rd, rt, rd));
             });
           }
-          (Var::Global(t), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+          (Var::Global(t), Var::LocalReg(rs1,at), Var::LocalReg(rs2,_)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::SLLI(rt2, rs2, 2));
+              r.push(Instruction::ix(at, rt2, rs2));
               r.push(Instruction::Add(rt2, rs1, rt2));
               r.push(Instruction::LA(rt1, name));
               r.push(Instruction::sx(t, rt2, rt1, 0));
             });
           }
-          (Var::Global(t), Var::Global(at), Var::LocalReg(rs2)) => {
+          (Var::Global(t), Var::Global(at), Var::LocalReg(rs2,_)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
               r.push(Instruction::LA(rt1, array));
               r.push(Instruction::ix(at, rt2, rs2));
@@ -718,18 +728,18 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           Word::Unsigned(i) => i16::try_from(i).unwrap()
         };
         match (nx, ax) {
-          (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
-            result.push(Instruction::AddI(rd, rs1, ix*4));
+          (Var::LocalReg(rd,_), Var::LocalReg(rs1,at)) => {
+            result.push(Instruction::aref(at, rd, rs1, ix));
           }
-          (Var::LocalReg(rd), Var::Global(at)) => {
+          (Var::LocalReg(rd,_), Var::Global(at)) => {
             ls.with_register(&mut result, |r,rt| {
               r.push(Instruction::LA(rt, array));
               r.push(Instruction::aref(at, rd, rt, ix));
             });
           }
-          (Var::Global(t), Var::LocalReg(rs1)) => {
+          (Var::Global(t), Var::LocalReg(rs1,at)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::AddI(rt2, rs1, ix*4));
+              r.push(Instruction::aref(at, rt2, rs1, ix));
               r.push(Instruction::LA(rt1, name));
               r.push(Instruction::sx(t, rt2, rt1, 0));
             });
@@ -751,12 +761,12 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         let ax = ls.variables.get(&array).cloned().unwrap();
         let ix = ls.variables.get(&index).cloned().unwrap();
         match (nx, ax, ix) {
-          (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
-            result.push(Instruction::SLLI(rd, rs2, 2));
+          (Var::LocalReg(rd,_), Var::LocalReg(rs1,at), Var::LocalReg(rs2,_)) => {
+            result.push(Instruction::ix(at, rd, rs2));
             result.push(Instruction::Add(rd, rs1, rd));
-            result.push(Instruction::LW(rd, rd, 0));
+            result.push(Instruction::lx(at, rd, rd, 0));
           }
-          (Var::LocalReg(rd), Var::Global(at), Var::LocalReg(rs)) => {
+          (Var::LocalReg(rd,_), Var::Global(at), Var::LocalReg(rs,_)) => {
             ls.with_register(&mut result, |r,rt| {
               r.push(Instruction::LA(rt, array));
               r.push(Instruction::ix(at, rd, rs));
@@ -764,16 +774,16 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::lx(at, rd, rd, 0));
             });
           }
-          (Var::Global(t), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+          (Var::Global(t), Var::LocalReg(rs1,at), Var::LocalReg(rs2,_)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::SLLI(rt2, rs2, 2));
+              r.push(Instruction::ix(at, rt2, rs2));
               r.push(Instruction::Add(rt2, rs1, rt2));
-              r.push(Instruction::LW(rt2, rt2, 0));
+              r.push(Instruction::lx(at, rt2, rt2, 0));
               r.push(Instruction::LA(rt1, name));
               r.push(Instruction::sx(t, rt2, rt1, 0));
             });
           }
-          (Var::Global(t), Var::Global(at), Var::LocalReg(rs2)) => {
+          (Var::Global(t), Var::Global(at), Var::LocalReg(rs2,_)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
               r.push(Instruction::LA(rt1, array));
               r.push(Instruction::ix(at, rt2, rs2));
@@ -795,18 +805,18 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           Word::Unsigned(i) => i16::try_from(i).unwrap()
         };
         match (nx, ax) {
-          (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
-            result.push(Instruction::LW(rd, rs1, ix*4));
+          (Var::LocalReg(rd,_), Var::LocalReg(rs1,at)) => {
+            result.push(Instruction::alx(at, rd, rs1, ix));
           }
-          (Var::LocalReg(rd), Var::Global(at)) => {
+          (Var::LocalReg(rd,_), Var::Global(at)) => {
             ls.with_register(&mut result, |r,rt| {
               r.push(Instruction::LA(rt, array));
               r.push(Instruction::alx(at, rd, rt, ix));
             });
           }
-          (Var::Global(t), Var::LocalReg(rs1)) => {
+          (Var::Global(t), Var::LocalReg(rs1,at)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::LW(rt2, rs1, ix*4));
+              r.push(Instruction::alx(at, rt2, rs1, ix));
               r.push(Instruction::LA(rt1, name));
               r.push(Instruction::sx(t, rt2, rt1, 0));
             });
@@ -833,7 +843,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
         if let Ok(wx) = wx {
           match nx {
-            Var::LocalReg(rd) => {
+            Var::LocalReg(rd,_) => {
               result.push(Instruction::AddI(rd, Register::Zero, wx));
             }
             Var::Global(t) => {
@@ -862,7 +872,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             wl = ((wl as u16) | 0xf000) as i16;
           }
           match nx {
-            Var::LocalReg(rd) => {
+            Var::LocalReg(rd,_) => {
               result.push(Instruction::LUI(rd, wh));
               result.push(Instruction::AddI(rd, rd, wl));
             }
@@ -908,20 +918,20 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             _ => todo!()
           };
           match (nx, px, qx) {
-            (Var::LocalReg(rd), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            (Var::LocalReg(rd,_), Var::LocalReg(rs1,_), Var::LocalReg(rs2,_)) => {
               result.push(instruction_fn(rd, rs1, rs2));
             }
-            (Var::LocalReg(rd), Var::LocalReg(rs1), Var::Global(rvt)) => {
+            (Var::LocalReg(rd,_), Var::LocalReg(rs1,_), Var::Global(rvt)) => {
               result.push(Instruction::LA(rd, q));
               result.push(Instruction::lx(rvt, rd, rd, 0));
               result.push(instruction_fn(rd, rs1, rd));
             }
-            (Var::LocalReg(rd), Var::Global(lvt), Var::LocalReg(rs2)) => {
+            (Var::LocalReg(rd,_), Var::Global(lvt), Var::LocalReg(rs2,_)) => {
               result.push(Instruction::LA(rd, p));
               result.push(Instruction::lx(lvt, rd, rd, 0));
               result.push(instruction_fn(rd, rd, rs2));
             }
-            (Var::LocalReg(rd), Var::Global(lvt), Var::Global(rvt)) => {
+            (Var::LocalReg(rd,_), Var::Global(lvt), Var::Global(rvt)) => {
               ls.with_register(&mut result, |r,rt| {
                 r.push(Instruction::LA(rd, p));
                 r.push(Instruction::LA(rt, q));
@@ -930,14 +940,14 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(instruction_fn(rd, rd, rt));
               });
             }
-            (Var::Global(t), Var::LocalReg(rs1), Var::LocalReg(rs2)) => {
+            (Var::Global(t), Var::LocalReg(rs1,_), Var::LocalReg(rs2,_)) => {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 r.push(Instruction::LA(rt1, name));
                 r.push(instruction_fn(rt2, rs1, rs2));
                 r.push(Instruction::sx(t, rt2, rt1, 0));
               });
             }
-            (Var::Global(t), Var::LocalReg(rs1), Var::Global(rvt)) => {
+            (Var::Global(t), Var::LocalReg(rs1,_), Var::Global(rvt)) => {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 r.push(Instruction::LA(rt1, name));
                 r.push(Instruction::LA(rt2, q));
@@ -946,7 +956,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::sx(t, rt2, rt1, 0));
               });
             }
-            (Var::Global(t), Var::Global(lvt), Var::LocalReg(rs2)) => {
+            (Var::Global(t), Var::Global(lvt), Var::LocalReg(rs2,_)) => {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 r.push(Instruction::LA(rt1, name));
                 r.push(Instruction::LA(rt2, p));
@@ -989,15 +999,15 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           };
           let instruction_fn = |rd, rs| instruction_fn_x(rd,rs,ww);
           match (nx, px) {
-            (Var::LocalReg(rd), Var::LocalReg(rs1)) => {
+            (Var::LocalReg(rd,_), Var::LocalReg(rs1,_)) => {
               result.push(instruction_fn(rd, rs1));
             }
-            (Var::LocalReg(rd), Var::Global(vt)) => {
+            (Var::LocalReg(rd,_), Var::Global(vt)) => {
               result.push(Instruction::LA(rd, p));
               result.push(Instruction::lx(vt, rd, rd, 0));
               result.push(instruction_fn(rd, rd));
             }
-            (Var::Global(t), Var::LocalReg(rs1)) => {
+            (Var::Global(t), Var::LocalReg(rs1,_)) => {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 r.push(instruction_fn(rt1, rs1));
                 r.push(Instruction::LA(rt2, name));
@@ -1039,7 +1049,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           };
           let instruction_fn = |rd, rs| instruction_fn_x(rd,rs,ww);
           match nx {
-            Var::LocalReg(rd) => {
+            Var::LocalReg(rd,_) => {
               result.push(Instruction::AddI(rd, Register::Zero, vw));
               result.push(instruction_fn(rd, rd));
             }
@@ -1069,7 +1079,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           _ => unreachable!()
         };
         match ls.variables.get(&name).cloned().expect("variable undefined") {
-          Var::LocalReg(rd) => {
+          Var::LocalReg(rd,_) => {
             result.push(Instruction::Add(rd, reg, Register::Zero));
           }
           Var::LocalPtrOffset(ptr,offset) => {
@@ -1098,7 +1108,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           let ax = areg.pop().expect("too many return values");
           if let Some(v) = ls.variables.get(&p).cloned() {
             match v {
-              Var::LocalReg(reg) => {
+              Var::LocalReg(reg,_) => {
                 result.push(Instruction::Add(ax, reg, Register::Zero));
               }
               Var::LocalPtrOffset(ptr,offset) => {
@@ -1127,7 +1137,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         while let Some(Expr::Ident(p)) = itargs.next() {
           let ax = areg.pop().unwrap();
           match ls.variables.get(&p).cloned().unwrap() {
-            Var::LocalReg(reg) => {
+            Var::LocalReg(reg,_) => {
               result.push(Instruction::Add(ax, reg, Register::Zero));
             }
             Var::Global(t) => {
@@ -1153,7 +1163,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         while let Some(Expr::Ident(p)) = itargs.next() {
           let ax = areg.pop().unwrap();
           match ls.variables.get(&p).cloned().unwrap() {
-            Var::LocalReg(reg) => {
+            Var::LocalReg(reg,_) => {
               result.push(Instruction::Add(ax, reg, Register::Zero));
             }
             Var::Global(t) => {
@@ -1229,7 +1239,7 @@ fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (B
 
     BooleanExpr::Ident(symbol) => {
       match ls.variables.get(&symbol).cloned() {
-        Some(Var::LocalReg(register)) => {
+        Some(Var::LocalReg(register,_)) => {
           branch.push(Instruction::BEq(register, Register::Zero, label));
         }
         Some(Var::LocalPtrOffset(ptr,offset)) => {
@@ -1331,7 +1341,7 @@ fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbo
 
     BooleanExpr::Ident(symbol) => {
       match ls.variables.get(&symbol).cloned() {
-        Some(Var::LocalReg(register)) => {
+        Some(Var::LocalReg(register,_)) => {
           branch.push(Instruction::BNe(register, Register::Zero, label));
         }
         Some(Var::LocalPtrOffset(ptr,offset)) => {
@@ -1430,7 +1440,7 @@ fn lower_expr(mut ls: LowerState, ast: Expr) -> (ExprRegister, LowerState) {
     Expr::Ident(p) => {
       if let Some(v) = ls.variables.get(&p) {
         match v.clone() {
-          Var::LocalReg(reg) => {
+          Var::LocalReg(reg,_) => {
             register = reg;
           }
           Var::Global(t) => {

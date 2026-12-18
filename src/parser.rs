@@ -200,7 +200,7 @@ fn build_ast_from_word_array(mut pair: Pairs<Rule>) -> Vec<Word> {
 fn build_ast_from_byte_array(mut pair: Pairs<Rule>) -> Vec<Byte> {
   let mut bytes = Vec::new();
   while let Some(byte) = pair.next() {
-    bytes.push(build_ast_from_byte(Pairs::single(byte)));
+    bytes.push(build_ast_from_byte(byte.into_inner()));
   }
   return bytes;
 }

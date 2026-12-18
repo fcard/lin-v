@@ -1,0 +1,18 @@
+global byte BT = 0
+global byte BARRAY = [1,2,3,4]
+
+function main
+  @println(BT)
+
+  BT = 1
+  @println(BT)
+
+  @println(BARRAY[0])
+  @println(BARRAY[1])
+
+  BARRAY[0] = 10
+  BARRAY[1] = 20
+  @println(BARRAY[0])
+  @println(BARRAY[1])
+end
+

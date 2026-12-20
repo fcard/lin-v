@@ -135,7 +135,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
           }
         }
         top.text.push(Function {
-          name, args, body, saved: HashMap::new()
+          name, args, body, saved: HashMap::new(), stack: HashMap::new(), stack_size: 0,
         });
       }
       Rule::EOI => {}
@@ -156,7 +156,6 @@ fn build_ast_from_word(mut pair: Pairs<Rule>) -> Word {
       } else {
         return Word::Unsigned(string.parse().unwrap());
       }
-
     }
     Rule::SignedWord => {
       let string = word.as_str();
@@ -501,6 +500,7 @@ fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Ty
     "ptr" => Type::PtrWord,
     "reg byte" => Type::RegByte,
     "ptr byte" => Type::PtrByte,
+    "stack" => Type::StackWord,
     _ => unreachable!()
   };
   return TypedSymbol(typ, sym);

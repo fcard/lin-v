@@ -12,13 +12,23 @@ struct SavedMap {
   map: HashMap<Symbol, Vec<SavedInfo>>,
   args: Vec<Symbol>,
   saved: HashMap<Symbol,bool>,
+  stack_vals: HashMap<Symbol, usize>,
+  stack_last: usize
 }
 
 pub fn find_saved(ast: &mut Top) {
   for function in &mut ast.text {
-    let mut saved = SavedMap { map: HashMap::new(), args: Vec::new(), saved: HashMap::new() };
+    let mut saved = SavedMap {
+      map: HashMap::new(),
+      args: Vec::new(),
+      saved: HashMap::new(),
+      stack_vals: HashMap::new(),
+      stack_last: 0
+    };
     find_saved_in_function(function, &mut saved);
     function.saved = saved.saved;
+    function.stack = saved.stack_vals;
+    function.stack_size = saved.stack_last;
   }
 }
 
@@ -33,7 +43,18 @@ fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
 fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
-      Statement::LetTemp(p,_) => {
+      Statement::LetTemp(p, Type::StackWord) => {
+        let n;
+        if saved.stack_last % 4 == 0 {
+          n = saved.stack_last;
+        } else {
+          n = saved.stack_last + (4 - (saved.stack_last % 4));
+        }
+        saved.stack_vals.insert(*p, n);
+        saved.stack_last = n + 4;
+      }
+
+      Statement::LetTemp(p, Type::RegWord | Type::RegByte) => {
         let sip = SavedInfo { saved: false, depth, param: false, marked: false };
         if let Some(si) = saved.map.get_mut(&p) {
           si.push(sip);

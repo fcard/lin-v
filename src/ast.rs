@@ -12,6 +12,8 @@ pub struct Function {
   pub args: Vec<Symbol>,
   pub body: Vec<Statement>,
   pub saved: HashMap<Symbol,bool>,
+  pub stack: HashMap<Symbol,usize>,
+  pub stack_size: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,6 +98,7 @@ pub enum Expr {
   RefIndex(Symbol, Box<Expr>),
   RefIndexSym(Symbol, Symbol),
   RefIndexWord(Symbol, Word),
+  RefSym(Symbol),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,6 +128,7 @@ pub enum BooleanExpr {
   Literal(bool),
   Ident(Symbol),
   Comparison(Box<Expr>, ComparisonOperator, Box<Expr>),
+  ComparisonSym(Symbol, ComparisonOperator, Symbol),
   Chain(Box<BooleanExpr>, BooleanChainOperator, Box<BooleanExpr>),
   Not(Box<BooleanExpr>)
 }
@@ -156,7 +160,8 @@ pub enum Type {
   RegWord,
   RegByte,
   PtrWord,
-  PtrByte
+  PtrByte,
+  StackWord,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

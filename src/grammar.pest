@@ -114,6 +114,6 @@ BooleanOperator = { "<=" | ">=" | "<" | ">" | "==" | "!=" }
 ChainBooleanOperator = { "&&" | "||" }
 
 TypedIdentifier = { Type ~ Identifier }
-Type = { "reg byte" | "reg" | "ptr byte" | "ptr" }
+Type = { "reg byte" | "reg" | "ptr byte" | "ptr" | "stack" }
 
-Keyword = @{ ("reg" | "byte" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }
+Keyword = @{ ("reg" | "byte" | "stack" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }

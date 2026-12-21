@@ -15,8 +15,8 @@ function main
   @println(BARRAY[0])
   @println(BARRAY[1])
 
-  let reg byte x = &BARRAY[0]
-  let reg byte y = &BARRAY[2]
+  let reg &byte x = &BARRAY[0]
+  let reg &byte y = &BARRAY[2]
 
   @println(x[0])
   @println(x[1])

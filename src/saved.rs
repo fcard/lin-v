@@ -33,7 +33,7 @@ pub fn find_saved(ast: &mut Top) {
 }
 
 fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
-  for arg in &ast.args {
+  for TypedSymbol(_,arg) in &ast.args {
     saved.map.insert(*arg, vec![SavedInfo { saved: false, depth: 0, param: true, marked: false }]);
     saved.args.push(*arg);
   }
@@ -43,7 +43,7 @@ fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
 fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
-      Statement::LetTemp(p, Type::StackWord) => {
+      Statement::LetTemp(p, Type::Stack(GlobalType::Word(_))) => {
         let n;
         if saved.stack_last % 4 == 0 {
           n = saved.stack_last;
@@ -54,7 +54,24 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         saved.stack_last = n + 4;
       }
 
-      Statement::LetTemp(p, Type::RegWord | Type::RegByte) => {
+      Statement::LetTemp(p, Type::Stack(GlobalType::Byte(n))) => {
+        if *n > 0 {
+          let n;
+          if saved.stack_last % 4 == 0 {
+            n = saved.stack_last;
+          } else {
+            n = saved.stack_last + (4 - (saved.stack_last % 4));
+          }
+          saved.stack_vals.insert(*p, n);
+          saved.stack_last = n + 4;
+        } else {
+          let n = saved.stack_last;
+          saved.stack_vals.insert(*p, n);
+          saved.stack_last = n + 1;
+        }
+      }
+
+      Statement::LetTemp(p, Type::Reg(_)) => {
         let sip = SavedInfo { saved: false, depth, param: false, marked: false };
         if let Some(si) = saved.map.get_mut(&p) {
           si.push(sip);

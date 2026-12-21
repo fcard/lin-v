@@ -1,6 +1,6 @@
 function main
-  let stack x = 10
-  let stack y = 20
+  let stw x = 10
+  let stb y = 20
   
   @println(x)
   @println(y)
@@ -12,13 +12,18 @@ function main
   @println(x)
   @println(y)
 
-  let stack r = &x
+  let stw &word r = &x
+  let stw &byte s = &y
   
   @println(*r)
+  @println(*s)
 
   *r = 20
+  *s = 30
   
   @println(*r)
   @println(x)
+  @println(*s)
+  @println(y)
 end
 

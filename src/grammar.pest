@@ -5,7 +5,7 @@ TopStatement = _{ FunctionDefinition | GlobalDefinition | Directive }
 FunctionDefinition = { "function " ~ Identifier ~ ParamList? ~ Break ~ Statement* ~ "end" ~ Break }
 
 ParamList = _{ "(" ~ Params? ~ ")" }
-Params = { (Identifier ~ ",")* ~ Identifier }
+Params = { (TypePtr? ~ Identifier ~ ",")* ~ TypePtr? ~ Identifier }
 
 Directive = { IncludeDirective | DefineDirective }
 
@@ -114,6 +114,10 @@ BooleanOperator = { "<=" | ">=" | "<" | ">" | "==" | "!=" }
 ChainBooleanOperator = { "&&" | "||" }
 
 TypedIdentifier = { Type ~ Identifier }
-Type = { "reg byte" | "reg" | "ptr byte" | "ptr" | "stack" }
+Type = { TypeAlloc? ~ TypePtr? }
+TypeAlloc = { "reg" | "stw" | "stb" }
+TypePtr = { TypePtrRef ~ TypePtrName }
+TypePtrRef = { "&"+ }
+TypePtrName = { "word" | "byte" | "w" | "b" }
 
-Keyword = @{ ("reg" | "byte" | "stack" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }
+Keyword = @{ ("reg" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }

@@ -96,57 +96,61 @@ pub enum Directive {
 impl Instruction {
   pub fn lx(gtype: GlobalType, rs1: Register, rs2: Register, imm: i16) -> Instruction {
     match gtype {
-      GlobalType::Word => Instruction::LW(rs1, rs2, imm),
-      GlobalType::Byte => Instruction::LB(rs1, rs2, imm),
-      GlobalType::String => Instruction::LB(rs1, rs2, imm),
+      GlobalType::Word(n) => Instruction::LW(rs1, rs2, imm),
+      GlobalType::Byte(n) => Instruction::LB(rs1, rs2, imm),
+      GlobalType::String(n) => Instruction::LB(rs1, rs2, imm),
     }
   }
 
   pub fn alx(gtype: GlobalType, rs1: Register, rs2: Register, imm: i16) -> Instruction {
     match gtype {
-      GlobalType::Word => Instruction::LW(rs1, rs2, 4*imm),
-      GlobalType::Byte => Instruction::LB(rs1, rs2, imm),
-      GlobalType::String => Instruction::LB(rs1, rs2, imm),
+      GlobalType::Word(n) => Instruction::LW(rs1, rs2, 4*imm),
+      GlobalType::Byte(n) => Instruction::LB(rs1, rs2, imm),
+      GlobalType::String(n) => Instruction::LB(rs1, rs2, imm),
     }
   }
 
   pub fn sx(gtype: GlobalType, rs1: Register, rs2: Register, imm: i16) -> Instruction {
     match gtype {
-      GlobalType::Word => Instruction::SW(rs1, rs2, imm),
-      GlobalType::Byte => Instruction::SB(rs1, rs2, imm),
-      GlobalType::String => Instruction::SB(rs1, rs2, imm),
+      GlobalType::Word(n) => Instruction::SW(rs1, rs2, imm),
+      GlobalType::Byte(0..=1) => Instruction::SB(rs1, rs2, imm),
+      GlobalType::Byte(n) => Instruction::SW(rs1, rs2, imm),
+      GlobalType::String(0) => Instruction::SB(rs1, rs2, imm),
+      GlobalType::String(n) => Instruction::SW(rs1, rs2, imm),
     }
   }
 
   pub fn asx(gtype: GlobalType, rs1: Register, rs2: Register, imm: i16) -> Instruction {
     match gtype {
-      GlobalType::Word => Instruction::SW(rs1, rs2, 4*imm),
-      GlobalType::Byte => Instruction::SB(rs1, rs2, imm),
-      GlobalType::String => Instruction::SB(rs1, rs2, imm),
+      GlobalType::Word(n) => Instruction::SW(rs1, rs2, 4*imm),
+      GlobalType::Byte(0..=1) => Instruction::SB(rs1, rs2, 4*imm),
+      GlobalType::Byte(n) => Instruction::SW(rs1, rs2, imm),
+      GlobalType::String(0) => Instruction::SB(rs1, rs2, 4*imm),
+      GlobalType::String(n) => Instruction::SB(rs1, rs2, imm),
     }
   }
 
   pub fn ix(gtype: GlobalType, rd: Register, rs: Register) -> Instruction {
     match gtype {
-      GlobalType::Word => Instruction::SLLI(rd, rs, 2),
-      GlobalType::Byte => Instruction::AddI(rd, rs, 0),
-      GlobalType::String => Instruction::AddI(rd, rs, 0),
+      GlobalType::Word(n) => Instruction::SLLI(rd, rs, 2),
+      GlobalType::Byte(n) => Instruction::AddI(rd, rs, 0),
+      GlobalType::String(n) => Instruction::AddI(rd, rs, 0),
     }
   }
 
   pub fn ixi(gtype: GlobalType, rd: Register, imm: i16) -> Instruction {
     match gtype {
-      GlobalType::Word => Instruction::AddI(rd, Register::Zero, 4*imm),
-      GlobalType::Byte => Instruction::AddI(rd, Register::Zero, imm),
-      GlobalType::String => Instruction::AddI(rd, Register::Zero, imm),
+      GlobalType::Word(n) => Instruction::AddI(rd, Register::Zero, 4*imm),
+      GlobalType::Byte(n) => Instruction::AddI(rd, Register::Zero, imm),
+      GlobalType::String(n) => Instruction::AddI(rd, Register::Zero, imm),
     }
   }
 
   pub fn aref(gtype: GlobalType, rd: Register, rs: Register, imm: i16) -> Instruction {
     match gtype {
-      GlobalType::Word => Instruction::AddI(rd, rs, 4*imm),
-      GlobalType::Byte => Instruction::AddI(rd, rs, imm),
-      GlobalType::String => Instruction::AddI(rd, rs, imm),
+      GlobalType::Word(n) => Instruction::AddI(rd, rs, 4*imm),
+      GlobalType::Byte(n) => Instruction::AddI(rd, rs, imm),
+      GlobalType::String(n) => Instruction::AddI(rd, rs, imm),
     }
   }
 }

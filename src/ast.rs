@@ -9,7 +9,7 @@ pub struct Top {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Function {
   pub name: Symbol,
-  pub args: Vec<Symbol>,
+  pub args: Vec<TypedSymbol>,
   pub body: Vec<Statement>,
   pub saved: HashMap<Symbol,bool>,
   pub stack: HashMap<Symbol,usize>,
@@ -25,9 +25,9 @@ pub struct GlobalDef {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GlobalType {
-  Word,
-  Byte,
-  String
+  Word(usize),
+  Byte(usize),
+  String(usize)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -157,11 +157,9 @@ pub struct TypedSymbol(pub Type, pub Symbol);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Type {
-  RegWord,
-  RegByte,
-  PtrWord,
-  PtrByte,
-  StackWord,
+  Reg(GlobalType),
+  Stack(GlobalType),
+  Global(GlobalType),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -176,4 +174,43 @@ pub enum Byte {
   Unsigned(u8)
 }
 
+impl GlobalType {
+  pub fn ptr_depth(self) -> usize {
+    match self {
+      GlobalType::Word(n) => n,
+      GlobalType::Byte(n) => n,
+      GlobalType::String(n) => n + 1,
+    }
+  }
+
+  pub fn is_byte_type(self) -> bool {
+    match self {
+      GlobalType::Word(_) => false,
+      GlobalType::Byte(n) => n == 0,
+      GlobalType::String(n) => false,
+    }
+  }
+
+  pub fn is_byte_pointer(self) -> bool {
+    match self {
+      GlobalType::Word(_) => false,
+      GlobalType::Byte(n) => n == 1,
+      GlobalType::String(n) => n == 0,
+    }
+  }
+}
+
+impl Type {
+  pub fn global_type(self) -> GlobalType {
+    match self {
+      Type::Reg(gt) => gt,
+      Type::Stack(gt) => gt,
+      Type::Global(gt) => gt,
+    }
+  }
+
+  fn ptr_depth(self) -> usize {
+    self.global_type().ptr_depth()
+  }
+}
 

@@ -85,27 +85,27 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
           Rule::Word => {
             let n = build_ast_from_word(value_pair.into_inner());
             value = GlobalValue::Word(vec![n]);
-            gtype = GlobalType::Word;
+            gtype = GlobalType::Word(0);
           }
           Rule::WordArray => {
             let n = build_ast_from_word_array(value_pair.into_inner());
             value = GlobalValue::Word(n);
-            gtype = GlobalType::Word;
+            gtype = GlobalType::Word(1);
           }
           Rule::Byte => {
             let n = build_ast_from_byte(value_pair.into_inner());
             value = GlobalValue::Byte(vec![n]);
-            gtype = GlobalType::Byte;
+            gtype = GlobalType::Byte(0);
           }
           Rule::ByteArray => {
             let n = build_ast_from_byte_array(value_pair.into_inner());
             value = GlobalValue::Byte(n);
-            gtype = GlobalType::Byte;
+            gtype = GlobalType::Byte(1);
           }
           Rule::String => {
             let s = build_ast_from_string(value_pair.into_inner());
             value = GlobalValue::String(s);
-            gtype = GlobalType::String;
+            gtype = GlobalType::String(0);
           }
           _ => unreachable!()
         }
@@ -124,7 +124,21 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
             Rule::Params => {
               let mut npairs = npair.into_inner();
               while let Some(ident) = npairs.next() {
-                args.push(get_symbol!(ident));
+                if ident.as_rule() == Rule::Identifier {
+                  args.push(TypedSymbol(Type::Reg(GlobalType::Word(0)), get_symbol!(ident)));
+                } else if ident.as_str() == "string" {
+                  args.push(TypedSymbol(Type::Reg(GlobalType::String(0)), get_symbol!(npairs.next().unwrap())));
+                } else {
+                  let mut refi = ident.into_inner();
+                  let refcount = refi.next().unwrap().as_str().len();
+                  let reftype = match refi.next().unwrap().as_str() {
+                    "w" | "word" => GlobalType::Word(refcount),
+                    "b" | "byte" => GlobalType::Byte(refcount),
+                    "s" | "string" => GlobalType::String(refcount),
+                    _ => unreachable!(),
+                  };
+                  args.push(TypedSymbol(Type::Reg(reftype), get_symbol!(npairs.next().unwrap())));
+                }
               }
             }
             Rule::Statement => {
@@ -491,18 +505,51 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
 }
 
 fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> TypedSymbol {
-  let ntyp = pairs.next().unwrap();
+  let mut ntyp = pairs.next().unwrap().into_inner();
   let name = pairs.next().unwrap();
 
   let sym = get_symbol(name.as_str().to_string(), ps);
-  let typ = match ntyp.as_str() {
-    "reg" => Type::RegWord,
-    "ptr" => Type::PtrWord,
-    "reg byte" => Type::RegByte,
-    "ptr byte" => Type::PtrByte,
-    "stack" => Type::StackWord,
-    _ => unreachable!()
-  };
+
+  let typ;
+  if ntyp.is_empty() {
+    typ = Type::Reg(GlobalType::Word(0));
+  } else {
+    let w = ntyp.next().unwrap();
+    let r;
+
+    let alloctype;
+    let allowptr;
+    if w.as_rule() == Rule::TypeAlloc {
+      alloctype = match w.as_str() {
+        "reg" => |gt| Type::Reg(gt),
+        "stw" => |gt| Type::Stack(gt),
+        "stb" => |gt| Type::Stack(GlobalType::Byte(0)),
+        _ => unreachable!()
+      };
+      allowptr = w.as_str() != "stb";
+      r = ntyp.next();
+    } else {
+      alloctype = |gt| Type::Stack(gt);
+      allowptr = true;
+      r = Some(w);
+    }
+
+    let reftype;
+    if allowptr && let Some(rf) = r {
+      let mut rfi = rf.into_inner();
+      let refcount = rfi.next().unwrap().as_str().len();
+      reftype = match rfi.next().unwrap().as_str() {
+        "word" | "w" => GlobalType::Word(refcount),
+        "byte" | "b" => GlobalType::Byte(refcount),
+        "str"  | "s" => GlobalType::String(refcount),
+        _ => unreachable!()
+      };
+    } else {
+      reftype = GlobalType::Word(0);
+    }
+    typ = alloctype(reftype);
+  }
+  
   return TypedSymbol(typ, sym);
 }
 

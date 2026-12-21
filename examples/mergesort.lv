@@ -24,36 +24,37 @@ function mergesort:aux(array, start, fin)
   merge(array, start, mid, fin)
 end
 
-function merge(array, start, mid, fin)
+function merge(&w array, start, mid, fin)
   let reg i = start
   let reg j = mid
   let reg k = 0
+  let reg &w buffer = &BUFFER
 
   while (i < mid) && (j < fin)
     if array[i] < array[j]
-      BUFFER[k] = array[i]
+      buffer[k] = array[i]
       i += 1
     else
-      BUFFER[k] = array[j]
+      buffer[k] = array[j]
       j += 1
     end
     k += 1
   end
 
   while i < mid
-    BUFFER[k] = array[i]
+    buffer[k] = array[i]
     i += 1
     k += 1
   end
 
   while j < fin
-    BUFFER[k] = array[j]
+    buffer[k] = array[j]
     j += 1
     k += 1
   end
 
   while k > 0
-    array[fin-1] = BUFFER[k-1]
+    array[fin-1] = buffer[k-1]
     k -= 1
     fin -= 1
   end

@@ -3,6 +3,7 @@ use crate::ast::*;
 use crate::simplify::*;
 use crate::machine_ast::*;
 use crate::saved::*;
+use crate::consts::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -11,6 +12,7 @@ enum Var {
   LocalReg(Register, GlobalType),
   LocalStack(i16, GlobalType),
   Global(GlobalType),
+  Const(EvaluatedConstValue, GlobalType),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -27,6 +29,7 @@ impl Var {
       Var::LocalReg(_, gt) => gt,
       Var::LocalStack(_, gt) => gt,
       Var::Global(gt) => gt,
+      Var::Const(_,gt) => gt,
     }
   }
 
@@ -39,6 +42,7 @@ impl Var {
       Var::LocalReg(_,_) => false,
       Var::LocalStack(_,_) => true,
       Var::Global(_) => true,
+      Var::Const(_,_) => true,
     }
   }
 }
@@ -117,6 +121,14 @@ impl Value {
         }
       }
 
+      Value::Var(_, Var::Const(EvaluatedConstValue::Word(w),_)) => {
+        return Value::Word(w).into_register(r, result);
+      }
+
+      Value::Var(_, Var::Const(EvaluatedConstValue::Byte(b),_)) => {
+        return Value::Immediate(b as i16).into_register(r, result);
+      }
+
       Value::Immediate(imm) => {
         match r {
           Some(reg) => {
@@ -131,18 +143,26 @@ impl Value {
         match r {
           Some(reg) => {
             let mut wl = (w & 0x00000fff) as i16;
-            let mut wh = w >> 12;
+            let mut wh = ((w >> 12) as u32) & 0x000fffff;
             if wl > 2047 {
               wh += 1;
               wl = ((wl as u16) | 0xf000) as i16;
             }
-            result.push(Instruction::LUI(reg, wh as u32));
-            result.push(Instruction::AddI(reg, reg, wl));
+            if wh == 0 {
+              result.push(Instruction::AddI(reg, Register::Zero, wl));
+            } else if wl == 0 {
+              result.push(Instruction::LUI(reg, wh as u32));
+            } else {
+              result.push(Instruction::LUI(reg, wh as u32));
+              result.push(Instruction::AddI(reg, reg, wl));
+            }
             return reg;
           }
           None => unreachable!()
         }
       }
+
+      _ => todo!()
     }
   }
 }
@@ -526,7 +546,8 @@ fn compile_reg(reg: Register) -> &'static str {
 
 pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
   use Register::*;
-  let (ast, symbol_map) = parse(src, PathBuf::from(path)).unwrap(); 
+  let (mut ast, symbol_map) = parse(src, PathBuf::from(path)).unwrap(); 
+  eval_consts(&mut ast);
   let main = symbol_map.get("main").expect("cannot find main function");
   let (mut ast, mut symbol_n) = simplify(ast, symbol_map.len());
   let mut instructions = Instructions::new();
@@ -535,6 +556,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
 
   let data = ast.data;
   let text = ast.text;  
+  let consts = ast.consts;  
 
   let mut data_res = Vec::new();
 
@@ -572,6 +594,10 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
         data_res.push(Directive::String(name, string));
       }
     }
+  }
+
+  for const_def in consts {
+    variables.insert(const_def.name, Var::Const(const_def.value.evaluated(), const_def.ctype));
   }
 
   for function in text {
@@ -770,6 +796,25 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               }
             });
           }
+
+          ax @ Var::Const(_,t) => {
+            let vax = Value::Var(name, ax);
+            ls.with2_register(&mut result, |r,rt1,rt2| {
+              let ra = vax.into_register(Some(rt2), r);
+              let ri = vix.into_register(Some(rt1), r);
+
+              if !t.is_byte_pointer() {
+                r.push(Instruction::SLLI(rt1, ri, 2));
+                r.push(Instruction::Add(rt1, ra, rt1));
+                let rv = vvx.into_register(Some(rt2), r);
+                r.push(Instruction::SW(rv, rt1, 0));
+              } else {
+                r.push(Instruction::Add(rt1, ra, ri));
+                let rv = vvx.into_register(Some(rt2), r);
+                r.push(Instruction::SB(rv, rt1, 0));
+              }
+            });
+          }
         }
       }
 
@@ -833,6 +878,25 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::sx(t, rv, rt1, 0));
             });
           }
+
+          ax @ Var::Const(_,t) => {
+            let vax = Value::Var(name, ax);
+            ls.with2_register(&mut result, |r,rt1,rt2| {
+              let ra = vax.into_register(Some(rt2), r);
+              let ri = vix.into_register(Some(rt1), r);
+
+              if !t.is_byte_pointer() {
+                r.push(Instruction::SLLI(rt1, ri, 2));
+                r.push(Instruction::Add(rt1, ra, rt1));
+                let rv = vvx.into_register(Some(rt2), r);
+                r.push(Instruction::SW(rv, rt1, 0));
+              } else {
+                r.push(Instruction::Add(rt1, ra, ri));
+                let rv = vvx.into_register(Some(rt2), r);
+                r.push(Instruction::SB(rv, rt1, 0));
+              }
+            });
+          }
         }
       }
 
@@ -882,6 +946,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 result.push(Instruction::SW(rv, Register::SP, s));
               }
             }
+          }
+          Var::Const(_,_) => {
+            panic!("cannot assign to constant");
           }
         }
       }
@@ -945,6 +1012,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::LA(rt2, name));
               r.push(Instruction::sx(t, rt1, rt2, 0));
             });
+          }
+          Var::Const(_,_) => {
+            panic!("cannot assign to constant");
           }
         }
       }
@@ -1066,6 +1136,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::sx(t, rt1, rt2, 0));
             });
           }
+          Var::Const(_,_) => {
+            panic!("cannot assign to constant");
+          }
         }
       }
 
@@ -1149,6 +1222,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::sx(t, rt2, rt1, 0));
             });
           }
+          Var::Const(_,_) => {
+            panic!("cannot assign to constant");
+          }
         }
       }
 
@@ -1178,6 +1254,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::SW(rt, Register::SP, s));
               });
             }
+            Var::Const(_,_) => {
+              panic!("cannot assign to constant");
+            }
           }
         } else {
           let mut wl = (wn & 0x00000fff) as i16;
@@ -1205,6 +1284,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::AddI(rt, rt, wl));
                 r.push(Instruction::SW(rt, Register::SP, s));
               });
+            }
+            Var::Const(_,_) => {
+              panic!("cannot assign to constant");
             }
           }
         }
@@ -1251,6 +1333,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::LA(rt1, name));
                 r.push(Instruction::sx(t, rt2, rt1, 0));
               });
+            }
+            Var::Const(_,_) => {
+              panic!("cannot assign to constant");
             }
           }
         } else {
@@ -1316,6 +1401,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::LA(rt1, name));
                 r.push(Instruction::sx(t, rt2, rt1, 0));
               });
+            } 
+            Var::Const(_,_) => {
+              panic!("cannot assign to constant");
             }
           }
         }
@@ -1350,6 +1438,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               result.push(Instruction::SW(reg, Register::SP, s));
             }
           }
+          Var::Const(_,_) => {
+            panic!("cannot assign to constant");
+          }
         }
       }
 
@@ -1376,6 +1467,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 } else {
                   result.push(Instruction::SW(ax, Register::SP, s));
                 }
+              }
+              Var::Const(_,_) => {
+                panic!("cannot assign to constant");
               }
             }
           } else {
@@ -1404,6 +1498,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             Var::LocalStack(s,_) => {
               result.push(Instruction::LW(ax, Register::SP, s));
             }
+            px @ Var::Const(_,_) => {
+              Value::Var(p, px).into_register(Some(ax), &mut result);
+            }
             _ => {
               panic!("cannot compile with generic pointer expression at this moment");
             }
@@ -1430,6 +1527,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             }
             Var::LocalStack(s,_) => {
               result.push(Instruction::LW(ax, Register::SP, s));
+            }
+            px @ Var::Const(_,_) => {
+              Value::Var(p, px).into_register(Some(ax), &mut result);
             }
             _ => {
               panic!("cannot compile with generic pointer expression at this moment");

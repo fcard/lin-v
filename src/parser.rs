@@ -30,7 +30,7 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   let mut symbol_map = HashMap::new();
   let mut define_map = HashMap::new();
   let mut parse_state = ParseState { symbol_map, define_map, current_path: cpath };
-  let mut top = Top { text: Vec::new(), data: Vec::new() };
+  let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new() };
   parse_file(src, &mut top, &mut parse_state);
   return Ok((top, parse_state.symbol_map));
 }
@@ -111,6 +111,32 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
         }
         top.data.push(GlobalDef {
           name, gtype, value
+        });
+      }
+
+      Rule::ConstDefinition => {
+        let mut xs = pair.into_inner();
+        let ntyp = xs.next().unwrap();
+        let ctype = match ntyp.as_str() {
+          "word" => GlobalType::Word(0),
+          "byte" => GlobalType::Byte(0),
+          "string" => GlobalType::String(0),
+          _ => {
+            let refstr = ntyp.as_str().strip_prefix("&").unwrap();
+            let refcnt = ntyp.as_str().len() - refstr.len();
+            match refstr {
+              "w" | "word" => GlobalType::Word(refcnt),
+              "b" | "byte" => GlobalType::Byte(refcnt),
+              "s" | "string" => GlobalType::String(refcnt),
+              _ => unreachable!()
+            }
+          }
+        };
+        let name = get_next_symbol!(xs);
+        let expr = build_ast_from_expr(xs.next().unwrap().into_inner(), ps);
+        let value = ConstValue::Unevaluated(expr);
+        top.consts.push(ConstDef {
+          name, ctype, value
         });
       }
 

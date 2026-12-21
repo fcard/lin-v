@@ -1,0 +1,14 @@
+const word X = 10
+const byte Y = 20
+
+const &word R = 0xffff0000
+
+function main
+  @println(X)
+  @println(Y)
+
+  *R = 30
+  @println(*R)
+end
+
+

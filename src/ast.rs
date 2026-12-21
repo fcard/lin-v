@@ -3,7 +3,8 @@ use std::collections::HashMap;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Top {
   pub text: Vec<Function>,
-  pub data: Vec<GlobalDef>
+  pub data: Vec<GlobalDef>,
+  pub consts: Vec<ConstDef>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +23,27 @@ pub struct GlobalDef {
   pub gtype: GlobalType,
   pub value: GlobalValue
 }
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConstDef {
+  pub name: Symbol,
+  pub ctype: GlobalType,
+  pub value: ConstValue,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ConstValue {
+  Unevaluated(Expr),
+  Word(i32),
+  Byte(i8),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum EvaluatedConstValue {
+  Word(i32),
+  Byte(i8),
+}
+
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GlobalType {
@@ -160,6 +182,7 @@ pub enum Type {
   Reg(GlobalType),
   Stack(GlobalType),
   Global(GlobalType),
+  Const(GlobalType),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -206,11 +229,22 @@ impl Type {
       Type::Reg(gt) => gt,
       Type::Stack(gt) => gt,
       Type::Global(gt) => gt,
+      Type::Const(gt) => gt,
     }
   }
 
   fn ptr_depth(self) -> usize {
     self.global_type().ptr_depth()
+  }
+}
+
+impl ConstValue {
+  pub fn evaluated(&self) -> EvaluatedConstValue {
+    match self {
+      ConstValue::Word(n) => EvaluatedConstValue::Word(*n),
+      ConstValue::Byte(n) => EvaluatedConstValue::Byte(*n),
+      _ => panic!("const not evaluated yet.")
+    }
   }
 }
 

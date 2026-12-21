@@ -11,6 +11,9 @@ pub fn simplify(mut ast: Top, mut sn: usize) -> (Top, usize) {
   for global in &ast.data {
     types.insert(global.name, Type::Global(global.gtype));
   }
+  for c in &ast.consts {
+    types.insert(c.name, Type::Const(c.ctype));
+  }
   for function in ast.text {
     let mut ts = types.clone();
     for TypedSymbol(typ, arg) in &function.args {

@@ -5,6 +5,7 @@ use std::fs::*;
 mod parser;
 mod ast;
 mod machine_ast;
+mod consts;
 mod simplify;
 mod saved;
 mod compile;

@@ -1,6 +1,6 @@
 Program = _{ SOI ~ Break? ~ TopStatement+ ~ Break? ~ EOI }
 
-TopStatement = _{ FunctionDefinition | GlobalDefinition | Directive }
+TopStatement = _{ FunctionDefinition | GlobalDefinition | ConstDefinition | Directive }
 
 FunctionDefinition = { "function " ~ Identifier ~ ParamList? ~ Break ~ Statement* ~ "end" ~ Break }
 
@@ -11,6 +11,9 @@ Directive = { IncludeDirective | DefineDirective }
 
 IncludeDirective = { "include" ~ String ~ Break }
 DefineDirective = { "define" ~ Identifier ~ Expr ~ Break }
+
+ConstDefinition = { "const" ~ ConstType ~ Identifier ~ "=" ~ Expr ~ Break }
+ConstType = { "word" | "byte" | TypePtr } 
 
 GlobalDefinition = { WordGlobalDefinition | ByteGlobalDefinition | StringGlobalDefinition }
 

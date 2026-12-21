@@ -190,6 +190,21 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let (_, expr_stmt, n) = simplify_expr_let(name, value, ts, sn);
       return (expr_stmt, n);
     }
+    Statement::LetArray(name, value, size) => {
+      match value {
+        Expr::Array(array) => {
+          let mut stmt = vec![Statement::LetTempArray(name.1, name.0, size)];
+          let mut i = 0;
+          for elt in array {
+            let w = Expr::Word(Word::Unsigned(i));
+            stmt.push(Statement::ArrayAssignment(name.1, w, AssignmentOperator::Eq, elt));
+            i += 1;
+          }
+          return simplify_body(stmt, ts, sn);
+        }
+        _ => todo!()
+      }
+    }
     Statement::LetBlock(name, value, body) => {
       let (_, expr_stmt, n) = simplify_expr_let_block(name, value, body, ts, sn);
       return (expr_stmt, n);

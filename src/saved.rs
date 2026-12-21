@@ -43,6 +43,34 @@ fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
 fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
+      Statement::LetTempArray(p, Type::Stack(GlobalType::Word(_)), size) => {
+        let n;
+        let s = *size as usize;
+        if saved.stack_last % 4 == 0 {
+          n = saved.stack_last;
+        } else {
+          n = saved.stack_last + (4 - (saved.stack_last % 4));
+        }
+        saved.stack_vals.insert(*p, n);
+        saved.stack_last = n + 4 + 4*s;
+      }
+
+      Statement::LetTempArray(p, Type::Stack(GlobalType::Byte(d)), size) => {
+        let n;
+        let s = *size as usize;
+        if saved.stack_last % 4 == 0 {
+          n = saved.stack_last;
+        } else {
+          n = saved.stack_last + (4 - (saved.stack_last % 4));
+        }
+        saved.stack_vals.insert(*p, n);
+        if *d > 0 {
+          saved.stack_last = n + 4 + 4*s;
+        } else {
+          saved.stack_last = n + 4 + s;
+        }
+      }
+
       Statement::LetTemp(p, Type::Stack(GlobalType::Word(_))) => {
         let n;
         if saved.stack_last % 4 == 0 {

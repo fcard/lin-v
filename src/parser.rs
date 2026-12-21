@@ -289,12 +289,34 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
     Rule::LetStatement => {
       let mut stmt = npair.into_inner();
       let name = build_ast_from_typed_ident(stmt.next().unwrap().into_inner(), ps);
-      let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+      let size;
+      let value;
+      let size_or_value = stmt.next().unwrap();
+      if size_or_value.as_rule() == Rule::ArraySize {
+        let w = size_or_value.into_inner().next().unwrap().into_inner();
+        size = match build_ast_from_word(w) {
+          Word::Unsigned(n) => Some(n),
+          Word::Signed(n) if n > 0 => Some(n as u32),
+          _ => panic!("invalid array size")
+        };
+        value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+      } else {
+        size = None;
+        value = build_ast_from_expr(size_or_value.into_inner(), ps);
+      }
       if let Some(body_pair) = stmt.next() {
         let body = build_ast_from_body(body_pair.into_inner(), ps);
-        return Statement::LetBlock(name, value, body);
+        if let Some(s) = size {
+          return Statement::LetBlockArray(name, value, s, body);
+        } else {
+          return Statement::LetBlock(name, value, body);
+        }
       } else {
-        return Statement::Let(name, value);
+        if let Some(s) = size {
+          return Statement::LetArray(name, value, s);
+        } else {
+          return Statement::Let(name, value);
+        }
       }
     }
 
@@ -487,6 +509,14 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
       } else {
         return Expr::Index(Box::new(Expr::Ident(name)), Box::new(Expr::Word(Word::Unsigned(0))));
       }
+    }
+    Rule::ArrayExpr => {
+      let mut array = Vec::new();
+      let elements = expair.into_inner();
+      for element in elements {
+        array.push(build_ast_from_expr(element.into_inner(), ps));
+      }
+      return Expr::Array(array);
     }
     _ => unreachable!()
   }

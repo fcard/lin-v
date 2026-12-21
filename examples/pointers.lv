@@ -1,8 +1,21 @@
 global word PTR = 1
 
 function main
-  let reg p = &PTR
+  let reg &word p = &PTR
   *p = 2
   @println(*p)
+
+  let stw x = 10;
+  let stw y = 20;
+  swap(&x, &y)
+
+  @println(x)
+  @println(y)
 end
   
+function swap(&word a, &word b)
+  let aux = *a
+  *a = *b
+  *b = aux
+end
+

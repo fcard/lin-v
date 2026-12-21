@@ -1,0 +1,39 @@
+function main
+  let stw x[10] = [1,2,3,4,5,6,7,8,9,10]
+  let stb y[3] = [10,20,30]
+
+  @println(x[0])
+  @println(x[4])
+  @println(x[8])
+  @println(y[0])
+  @println(y[1])
+  @println(y[2])
+
+  x[0] = -1
+  x[1] = -2
+  y[0] = 50
+  
+  @println(x[0])
+  @println(x[1])
+  @println(y[0])
+
+
+  let stw &word r = x
+  let stw &word s = &x[3]
+
+  r[0] = 100
+  r[1] = 200
+  s[0] = 300
+  s[1] = 400
+
+  @println(r[0])
+  @println(r[1])
+  @println(s[0])
+  @println(s[1])
+
+  @println(x[0])
+  @println(x[1])
+  @println(x[3])
+  @println(x[4])
+end
+  

@@ -81,8 +81,9 @@ WhileLoop = { "while " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
 ForLoop = { ForLoopInt | ForLoopArray }
 ForLoopInt = { "for " ~ Identifier ~ "from" ~ Expr ~ "to" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
 ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
-LetStatement = { "let " ~ TypedIdentifier ~ "=" ~ Expr ~ LetBlock? ~ Break }
+LetStatement = { "let " ~ TypedIdentifier ~ ArraySize?  ~ "=" ~ Expr ~ LetBlock? ~ Break }
 LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
+ArraySize = { "[" ~ Word ~ "]" }
 Assignment = { Identifier ~ ("[" ~ Expr ~ "]")? ~ AssignmentOperator ~ Expr ~ Break }
 DerefAssignment = { "*" ~ Assignment }
 Return = { "return" ~ ((Expr ~ ",")* ~ Expr)? ~ Break }
@@ -93,7 +94,8 @@ SystemCall = { "@" ~ Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 
-Expr = { StartsWithTerm | RefExpr | UnaryExpr | Identifier | BooleanExpr }
+Expr = { StartsWithTerm | RefExpr | UnaryExpr | Identifier | BooleanExpr | ArrayExpr }
+ArrayExpr = { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }
 StartsWithTerm = { Term ~ ContinuedExpr? }
 ContinuedExpr = _{ BinaryExpr | Index }
 Index = { "[" ~ Expr ~ "]" }

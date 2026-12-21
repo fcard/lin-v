@@ -74,6 +74,8 @@ pub enum Statement {
   Unlet(Symbol),
   Assignment(Symbol, AssignmentOperator, Expr),
   ArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),
+  ArrayToArraySubAssignment(Symbol, Expr),
+  ArrayToArraySubAssignmentSym(Symbol, Symbol),
   ArrayAssignmentSym(Symbol, Symbol, Symbol),
   ArrayAssignmentWord(Symbol, Word, Symbol),
   DerefArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),

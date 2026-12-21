@@ -938,6 +938,22 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
       }
 
+      Statement::ArrayToArraySubAssignmentSym(array, value) => {
+        let ax = ls.variables.get(&array).cloned().unwrap();
+        let vx = ls.variables.get(&value).cloned().unwrap();
+        
+        let Var::LocalReg(ra,t) = ax else { panic!("lowering failed"); };
+        let Var::LocalReg(rv,_) = vx else { panic!("lowering failed"); };
+
+        if t.is_byte_pointer() {
+          result.push(Instruction::SB(rv, ra, 0));
+          result.push(Instruction::AddI(ra, ra, 1));
+        } else {
+          result.push(Instruction::SW(rv, ra, 0));
+          result.push(Instruction::AddI(ra, ra, 4));
+        }
+      }
+
       Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ident(p)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let px = ls.variables.get(&p).cloned().unwrap();

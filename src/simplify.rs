@@ -194,19 +194,27 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       match value {
         Expr::Array(array) => {
           let mut stmt = vec![Statement::LetTempArray(name.1, name.0, size)];
-          let mut i = 0;
+          let array_tmp = Symbol(sn);
+          stmt.push(Statement::LetTemp(array_tmp, TRW));
           for elt in array {
-            let w = Expr::Word(Word::Unsigned(i));
-            stmt.push(Statement::ArrayAssignment(name.1, w, AssignmentOperator::Eq, elt));
-            i += 1;
+            stmt.push(Statement::ArrayToArraySubAssignment(array_tmp, elt));
           }
-          return simplify_body(stmt, ts, sn);
+          stmt.push(Statement::Unlet(array_tmp));
+          return simplify_body(stmt, ts, sn+1);
         }
         _ => todo!()
       }
     }
+
     Statement::LetBlock(name, value, body) => {
       let (_, expr_stmt, n) = simplify_expr_let_block(name, value, body, ts, sn);
+      return (expr_stmt, n);
+    }
+
+    Statement::ArrayToArraySubAssignment(array, value) => {
+      let (name, mut expr_stmt, n) = simplify_expr(value, ts, sn);
+      expr_stmt.push(Statement::ArrayToArraySubAssignmentSym(array, name));
+      expr_stmt.push(Statement::Unlet(name));
       return (expr_stmt, n);
     }
 

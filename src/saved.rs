@@ -117,6 +117,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         }
       }
       Statement::If(cond, body, elsc) => {
+        find_saved_in_boolean_expr(&cond, saved);
         find_saved_in_body(&body, saved, depth+1);
         find_saved_in_body(&elsc, saved, depth+1);
       }
@@ -174,6 +175,30 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
       }
       _ => {}
     }
+  }
+}
+
+fn find_saved_in_boolean_expr(b: &BooleanExpr, saved: &mut SavedMap) {
+  match b {
+    BooleanExpr::Ident(p) => {
+      find_saved_in_expr(&Expr::Ident(*p), saved);
+    }
+
+    BooleanExpr::Comparison(lhs, op, rhs) => {
+      find_saved_in_expr(&lhs, saved);
+      find_saved_in_expr(&rhs, saved);
+    }
+
+    BooleanExpr::ComparisonSym(lhs, op, rhs) => {
+      find_saved_in_expr(&Expr::Ident(*lhs), saved);
+      find_saved_in_expr(&Expr::Ident(*rhs), saved);
+    }
+
+    BooleanExpr::Not(b) => {
+      find_saved_in_boolean_expr(&b, saved);
+    }
+
+    _ => {}
   }
 }
 

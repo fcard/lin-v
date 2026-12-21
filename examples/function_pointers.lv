@@ -1,0 +1,31 @@
+function main
+  let stw a[4] = [1,2,3,4]
+  map(a, 4, inc)
+
+  @println(a[0])
+  @println(a[1])
+  @println(a[2])
+  @println(a[3])
+
+  map(a, 4, double)
+
+  @println(a[0])
+  @println(a[1])
+  @println(a[2])
+  @println(a[3])
+end
+
+function inc(n)
+  return n+1
+end
+
+function double(n)
+  return 2*n
+end
+
+function map(&word array, size, fn)
+  for i from 0 to size-1
+    array[i] = fn(array[i])
+  end
+end
+

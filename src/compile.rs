@@ -13,6 +13,7 @@ enum Var {
   LocalStack(i16, GlobalType),
   Global(GlobalType),
   Const(EvaluatedConstValue, GlobalType),
+  Function(Symbol),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,6 +31,7 @@ impl Var {
       Var::LocalStack(_, gt) => gt,
       Var::Global(gt) => gt,
       Var::Const(_,gt) => gt,
+      Var::Function(_) => panic!("cannot get type of function"),
     }
   }
 
@@ -43,6 +45,7 @@ impl Var {
       Var::LocalStack(_,_) => true,
       Var::Global(_) => true,
       Var::Const(_,_) => true,
+      Var::Function(_) => true,
     }
   }
 }
@@ -127,6 +130,16 @@ impl Value {
 
       Value::Var(_, Var::Const(EvaluatedConstValue::Byte(b),_)) => {
         return Value::Immediate(b as i16).into_register(r, result);
+      }
+
+      Value::Var(_, Var::Function(name)) => {
+        match r {
+          Some(reg) => {
+            result.push(Instruction::LA(reg, name));
+            return reg;
+          }
+          None => unreachable!()
+        }
       }
 
       Value::Immediate(imm) => {
@@ -600,6 +613,10 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
     variables.insert(const_def.name, Var::Const(const_def.value.evaluated(), const_def.ctype));
   }
 
+  for function in &text {
+    variables.insert(function.name, Var::Function(function.name));
+  }
+
   for function in text {
     let mut vars = variables.clone();
     let treg = temp_registers.clone();
@@ -829,6 +846,10 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               }
             });
           }
+
+          Var::Function(_) => {
+            panic!("cannot index function");
+          }
         }
       }
 
@@ -911,6 +932,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               }
             });
           }
+          Var::Function(_) => {
+            panic!("cannot index function");
+          }
         }
       }
 
@@ -961,7 +985,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               }
             }
           }
-          Var::Const(_,_) => {
+          Var::Const(_,_) | Var::Function(_) => {
             panic!("cannot assign to constant");
           }
         }
@@ -1048,7 +1072,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::sx(t, rt1, rt2, 0));
             });
           }
-          Var::Const(_,_) => {
+          Var::Const(_,_) | Var::Function(_) => {
             panic!("cannot assign to constant");
           }
         }
@@ -1196,7 +1220,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::sx(t, rt1, rt2, 0));
             });
           }
-          Var::Const(_,_) => {
+          Var::Const(_,_) | Var::Function(_) => {
             panic!("cannot assign to constant");
           }
         }
@@ -1282,7 +1306,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::sx(t, rt2, rt1, 0));
             });
           }
-          Var::Const(_,_) => {
+          Var::Const(_,_) | Var::Function(_) => {
             panic!("cannot assign to constant");
           }
         }
@@ -1314,7 +1338,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::SW(rt, Register::SP, s));
               });
             }
-            Var::Const(_,_) => {
+            Var::Const(_,_) | Var::Function(_) => {
               panic!("cannot assign to constant");
             }
           }
@@ -1345,7 +1369,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::SW(rt, Register::SP, s));
               });
             }
-            Var::Const(_,_) => {
+            Var::Const(_,_) | Var::Function(_) => {
               panic!("cannot assign to constant");
             }
           }
@@ -1394,7 +1418,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::sx(t, rt2, rt1, 0));
               });
             }
-            Var::Const(_,_) => {
+            Var::Const(_,_) | Var::Function(_) => {
               panic!("cannot assign to constant");
             }
           }
@@ -1462,7 +1486,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 r.push(Instruction::sx(t, rt2, rt1, 0));
               });
             } 
-            Var::Const(_,_) => {
+            Var::Const(_,_) | Var::Function(_) => {
               panic!("cannot assign to constant");
             }
           }
@@ -1498,7 +1522,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               result.push(Instruction::SW(reg, Register::SP, s));
             }
           }
-          Var::Const(_,_) => {
+          Var::Const(_,_) | Var::Function(_) => {
             panic!("cannot assign to constant");
           }
         }
@@ -1528,7 +1552,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                   result.push(Instruction::SW(ax, Register::SP, s));
                 }
               }
-              Var::Const(_,_) => {
+              Var::Const(_,_) | Var::Function(_) => {
                 panic!("cannot assign to constant");
               }
             }
@@ -1541,6 +1565,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
       Statement::Call(name, args) => {
         use Register::*;
+        let func = ls.variables.get(&name).cloned().unwrap();
         let mut areg = vec![A7, A6, A5, A4, A3, A2, A1, A0];
         let mut itargs = args.into_iter();
         while let Some(Expr::Ident(p)) = itargs.next() {
@@ -1558,7 +1583,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             Var::LocalStack(s,_) => {
               result.push(Instruction::LW(ax, Register::SP, s));
             }
-            px @ Var::Const(_,_) => {
+            px @ (Var::Const(_,_) | Var::Function(_)) => {
               Value::Var(p, px).into_register(Some(ax), &mut result);
             }
             _ => {
@@ -1566,7 +1591,31 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             }
           }
         }
-        result.push(Instruction::JAL(Register::RA, name));
+        match func {
+          Var::Function(label) => {
+            result.push(Instruction::JAL(Register::RA, label));
+          }
+          Var::LocalReg(reg,_) => {
+            result.push(Instruction::JALR(Register::RA, reg, 0));
+          }
+          Var::LocalStack(s,t) => {
+            if t.is_byte_type() {
+              result.push(Instruction::LB(Register::T0, Register::SP, s));
+            } else {
+              result.push(Instruction::LW(Register::T0, Register::SP, s));
+            }
+            result.push(Instruction::JALR(Register::RA, Register::T0, 0));
+          }
+          Var::Global(_) => {
+            result.push(Instruction::LA(Register::T0, name));
+            result.push(Instruction::LW(Register::T0, Register::T0, 0));
+            result.push(Instruction::JALR(Register::RA, Register::T0, 0));
+          }
+          fx @ Var::Const(_, _) => {
+            let rf = Value::Var(name, fx).into_register(Some(Register::T0), &mut result);
+            result.push(Instruction::JALR(Register::RA, Register::T0, 0));
+          }
+        }
       }
 
       Statement::System(name, args) => {

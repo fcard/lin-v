@@ -446,200 +446,206 @@ return (p, k0, n);
 }
 
 fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) -> (Vec<Statement>, usize) {
-match ast {
-Expr::Binary(lhs, op, rhs) => {
-  match (*lhs, *rhs) {
-    (Expr::Word(ln), Expr::Word(rn)) => {
-      let a = Expr::Binary(Box::new(Expr::Word(ln)), op, Box::new(Expr::Word(rn)));
-      return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-    }
+  match ast {
+    Expr::Binary(lhs, op, rhs) => {
+      match (*lhs, *rhs) {
+        (Expr::Word(ln), Expr::Word(rn)) => {
+          let a = Expr::Binary(Box::new(Expr::Word(ln)), op, Box::new(Expr::Word(rn)));
+          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+        }
 
-    (Expr::Ident(ln), Expr::Ident(rn)) => {
-      let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(rn)));
-      return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-    }
+        (Expr::Ident(ln), Expr::Ident(rn)) => {
+          let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(rn)));
+          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+        }
 
-    (Expr::Ident(ln), Expr::Word(rn)) => {
-      match op {
-        BinaryOperator::Add => {
-          let cmp = match rn {
-            Word::Signed(n) => n > 2047 || n < -2048,
-            Word::Unsigned(n) => n > 4096
-          };
-          if cmp {
-            let p = Symbol(sn);
-            let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-            let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-            let i = TypedSymbol(TRW, p);
-            let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
-            return (x,y);
-          } else {
-            let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Word(rn)));
-            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+        (Expr::Ident(ln), Expr::Word(rn)) => {
+          match op {
+            BinaryOperator::Add => {
+              let cmp = match rn {
+                Word::Signed(n) => n > 2047 || n < -2048,
+                Word::Unsigned(n) => n > 4096
+              };
+              if cmp {
+                let p = Symbol(sn);
+                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
+                let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+                let i = TypedSymbol(TRW, p);
+                let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
+                return (x,y);
+              } else {
+                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Word(rn)));
+                return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+              }
+            }
+            BinaryOperator::Sub => {
+              let (cmp, w) = match rn {
+                Word::Signed(n) => (n > 2048 || n < -2047, Word::Signed(-n)),
+                Word::Unsigned(n) => (n > 2048, Word::Signed(-(i32::try_from(n).unwrap())))
+              };
+              if cmp {
+                let p = Symbol(sn);
+                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
+                let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+                let i = TypedSymbol(TRW, p);
+                let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
+                return (x,y);
+              } else {
+                let a = Expr::Binary(Box::new(Expr::Ident(ln)), BinaryOperator::Add, Box::new(Expr::Word(w)));
+                return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+              }
+            }
+            BinaryOperator::LSh | BinaryOperator::RSh => {
+              let cmp = match rn {
+                Word::Signed(n) => n > 31 || n < 0,
+                Word::Unsigned(n) => n > 31
+              };
+              if cmp {
+                let p = Symbol(sn);
+                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
+                let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+                let i = TypedSymbol(TRW, p);
+                let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
+                return (x,y);
+              } else {
+                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Word(rn)));
+                return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+              }
+            }
+            _ => {
+              let p = Symbol(sn);
+              let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
+              let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+              let i = TypedSymbol(TRW, p);
+              let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
+              return (x,y);
+            }
           }
         }
-        BinaryOperator::Sub => {
-          let (cmp, w) = match rn {
-            Word::Signed(n) => (n > 2048 || n < -2047, Word::Signed(-n)),
-            Word::Unsigned(n) => (n > 2048, Word::Signed(-(i32::try_from(n).unwrap())))
-          };
-          if cmp {
+        
+        (Expr::Word(ln), Expr::Ident(rn)) => {
+          if op == BinaryOperator::Add {
+            let a = Expr::Binary(Box::new(Expr::Ident(rn)), op, Box::new(Expr::Word(ln)));
+            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+          } else {
             let p = Symbol(sn);
-            let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
+            let a = Expr::Binary(Box::new(Expr::Ident(p)), op, Box::new(Expr::Ident(rn)));
             let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
             let i = TypedSymbol(TRW, p);
-            let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
+            let (_,x,y) = simplify_expr_let_block(i, Expr::Word(ln), b, ts, sn+1);
             return (x,y);
-          } else {
-            let a = Expr::Binary(Box::new(Expr::Ident(ln)), BinaryOperator::Add, Box::new(Expr::Word(w)));
-            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
           }
         }
-        BinaryOperator::LSh | BinaryOperator::RSh => {
-          let cmp = match rn {
-            Word::Signed(n) => n > 31 || n < 0,
-            Word::Unsigned(n) => n > 31
-          };
-          if cmp {
-            let p = Symbol(sn);
-            let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-            let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-            let i = TypedSymbol(TRW, p);
-            let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
-            return (x,y);
-          } else {
-            let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Word(rn)));
-            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-          }
-        }
-        _ => {
+
+        (Expr::Ident(ln), r) => {
           let p = Symbol(sn);
           let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
           let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
           let i = TypedSymbol(TRW, p);
-          let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
+          let (_,x,y) = simplify_expr_let_block(i, r, b, ts, sn+1);
+          return (x,y);
+        }
+
+        (l, Expr::Ident(rn)) => {
+          let p = Symbol(sn);
+          let a = Expr::Binary(Box::new(Expr::Ident(p)), op, Box::new(Expr::Ident(rn)));
+          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let i = TypedSymbol(TRW, p);
+          let (_,x,y) = simplify_expr_let_block(i, l, b, ts, sn+1);
+          return (x,y);
+        }
+
+        (l,r) => {
+          let p0 = Symbol(sn);
+          let p1 = Symbol(sn+1);
+          let a = Expr::Binary(Box::new(Expr::Ident(p0)), op, Box::new(Expr::Ident(p1)));
+          let i0 = TypedSymbol(TRW, p0);
+          let i1 = TypedSymbol(TRW, p1);
+          let b0 = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let b1 = vec![Statement::LetBlock(i0, l, b0)];
+          let (_,x,y) = simplify_expr_let_block(i1, r, b1, ts, sn+2);
           return (x,y);
         }
       }
     }
-    
-    (Expr::Word(ln), Expr::Ident(rn)) => {
-      if op == BinaryOperator::Add {
-        let a = Expr::Binary(Box::new(Expr::Ident(rn)), op, Box::new(Expr::Word(ln)));
-        return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-      } else {
-        let p = Symbol(sn);
-        let a = Expr::Binary(Box::new(Expr::Ident(p)), op, Box::new(Expr::Ident(rn)));
-        let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-        let i = TypedSymbol(TRW, p);
-        let (_,x,y) = simplify_expr_let_block(i, Expr::Word(ln), b, ts, sn+1);
-        return (x,y);
+    Expr::Unary(UnaryOperator::Neg, rhs) => {
+      match *rhs {
+        rhs @ Expr::Ident(_) => {
+          let a = Expr::Unary(UnaryOperator::Neg, Box::new(rhs));
+          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+        }
+
+        rhs @ Expr::Word(Word::Signed(n)) => {
+          if n < 2048 && n > -2047 {
+            let a = Expr::Unary(UnaryOperator::Neg, Box::new(rhs));
+            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+          } else {
+            let p = Symbol(sn);
+            let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Ident(p)));
+            let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+            let i = TypedSymbol(TRW, p);
+            let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
+            return (x,y);
+          }
+        }
+        rhs => {
+          let p = Symbol(sn);
+          let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Ident(p)));
+          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let i = TypedSymbol(TRW, p);
+          let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
+          return (x,y);
+        }
+      }
+    }
+    Expr::Unary(UnaryOperator::BNot, rhs) => {
+      match *rhs {
+        rhs @ Expr::Ident(_) => {
+          let a = Expr::Unary(UnaryOperator::BNot, Box::new(rhs));
+          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+        }
+
+        rhs @ Expr::Word(Word::Signed(n)) => {
+          if (!n) <= 2047 && (!n) >= -2048 {
+            let a = Expr::Word(Word::Signed(!n));
+            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+          } else {
+            let p = Symbol(sn);
+            let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Ident(p)));
+            let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+            let i = TypedSymbol(TRW, p);
+            let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
+            return (x,y);
+          }
+        }
+        rhs => {
+          let p = Symbol(sn);
+          let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Ident(p)));
+          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let i = TypedSymbol(TRW, p);
+          let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
+          return (x,y);
+        }
       }
     }
 
-    (Expr::Ident(ln), r) => {
-      let p = Symbol(sn);
-      let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-      let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-      let i = TypedSymbol(TRW, p);
-      let (_,x,y) = simplify_expr_let_block(i, r, b, ts, sn+1);
-      return (x,y);
+    Expr::Malloc(size) => {
+      let (mut stmt, n) = simplify_body(vec![Statement::System(SystemFunction::Malloc, vec![*size])], ts, sn);
+      stmt.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
+      return (stmt, n);
     }
 
-    (l, Expr::Ident(rn)) => {
-      let p = Symbol(sn);
-      let a = Expr::Binary(Box::new(Expr::Ident(p)), op, Box::new(Expr::Ident(rn)));
-      let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-      let i = TypedSymbol(TRW, p);
-      let (_,x,y) = simplify_expr_let_block(i, l, b, ts, sn+1);
-      return (x,y);
+    Expr::Call(fname, args) => {
+      let (mut stmt, n) = simplify_body(vec![Statement::Call(fname, args)], ts, sn);
+      stmt.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
+      return (stmt, n);
     }
 
-    (l,r) => {
-      let p0 = Symbol(sn);
-      let p1 = Symbol(sn+1);
-      let a = Expr::Binary(Box::new(Expr::Ident(p0)), op, Box::new(Expr::Ident(p1)));
-      let i0 = TypedSymbol(TRW, p0);
-      let i1 = TypedSymbol(TRW, p1);
-      let b0 = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-      let b1 = vec![Statement::LetBlock(i0, l, b0)];
-      let (_,x,y) = simplify_expr_let_block(i1, r, b1, ts, sn+2);
-      return (x,y);
-    }
-  }
-}
-Expr::Unary(UnaryOperator::Neg, rhs) => {
-  match *rhs {
-    rhs @ Expr::Ident(_) => {
-      let a = Expr::Unary(UnaryOperator::Neg, Box::new(rhs));
-      return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-    }
-
-    rhs @ Expr::Word(Word::Signed(n)) => {
-      if n < 2048 && n > -2047 {
-        let a = Expr::Unary(UnaryOperator::Neg, Box::new(rhs));
-        return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-      } else {
-        let p = Symbol(sn);
-        let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Ident(p)));
-        let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-        let i = TypedSymbol(TRW, p);
-        let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
-        return (x,y);
-      }
-    }
-    rhs => {
-      let p = Symbol(sn);
-      let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Ident(p)));
-      let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-      let i = TypedSymbol(TRW, p);
-      let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
-      return (x,y);
-    }
-  }
-}
-Expr::Unary(UnaryOperator::BNot, rhs) => {
-  match *rhs {
-    rhs @ Expr::Ident(_) => {
-      let a = Expr::Unary(UnaryOperator::BNot, Box::new(rhs));
-      return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-    }
-
-    rhs @ Expr::Word(Word::Signed(n)) => {
-      if (!n) <= 2047 && (!n) >= -2048 {
-        let a = Expr::Word(Word::Signed(!n));
-        return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-      } else {
-        let p = Symbol(sn);
-        let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Ident(p)));
-        let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-        let i = TypedSymbol(TRW, p);
-        let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
-        return (x,y);
-      }
-    }
-    rhs => {
-      let p = Symbol(sn);
-      let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Ident(p)));
-      let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-      let i = TypedSymbol(TRW, p);
-      let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
-      return (x,y);
-    }
-  }
-}
-
-Expr::Call(fname, args) => {
-  let (mut stmt, n) = simplify_body(vec![Statement::Call(fname, args)], ts, sn);
-  stmt.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
-  return (stmt, n);
-}
-
-Expr::Index(expr, index) => {
-  match (*expr, *index) {
-    (Expr::Ident(p), Expr::Ident(q)) => {
-      let a = Expr::IndexSym(p, q);
-      return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+    Expr::Index(expr, index) => {
+      match (*expr, *index) {
+        (Expr::Ident(p), Expr::Ident(q)) => {
+          let a = Expr::IndexSym(p, q);
+          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
         }
         (Expr::Ident(p), Expr::Word(w)) => {
           let a = Expr::IndexWord(p, w);

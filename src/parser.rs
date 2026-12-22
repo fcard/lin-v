@@ -518,6 +518,10 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
       }
       return Expr::Array(array);
     }
+    Rule::Malloc => {
+      let size = build_ast_from_expr(expair.into_inner().next().unwrap().into_inner(), ps);
+      return Expr::Malloc(Box::new(size));
+    }
     _ => unreachable!()
   }
 }

@@ -94,8 +94,9 @@ SystemCall = { "@" ~ Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 
-Expr = { StartsWithTerm | RefExpr | UnaryExpr | Identifier | BooleanExpr | ArrayExpr }
+Expr = { StartsWithTerm | RefExpr | UnaryExpr | Identifier | BooleanExpr | ArrayExpr | Malloc }
 ArrayExpr = { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }
+Malloc = { "@malloc" ~ "(" ~ Expr ~ ")" }
 StartsWithTerm = { Term ~ ContinuedExpr? }
 ContinuedExpr = _{ BinaryExpr | Index }
 Index = { "[" ~ Expr ~ "]" }

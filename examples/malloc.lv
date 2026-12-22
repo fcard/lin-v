@@ -1,0 +1,11 @@
+function main
+  let stw n = 10
+  let stw &word dyn_array = @malloc(4*n)
+  for i from 0 to 9
+    dyn_array[i] = 10*i
+  end
+  for i from 0 to 9
+    @println(dyn_array[i])
+  end
+end
+  

@@ -91,6 +91,7 @@ pub enum SystemFunction {
   Print,
   PrintLn,
   Exit,
+  Malloc,
 }
 
 
@@ -117,6 +118,7 @@ pub enum Expr {
   Array(Vec<Expr>),
   Word(Word),
   Byte(Byte),
+  Malloc(Box<Expr>),
   Call(Symbol, Vec<Expr>),
   Index(Box<Expr>, Box<Expr>),
   IndexSym(Symbol, Symbol),

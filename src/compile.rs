@@ -1723,6 +1723,10 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             result.push(Instruction::AddI(A7, Zero, 11));
             result.push(Instruction::ECall);
           }
+          SystemFunction::Malloc => {
+            result.push(Instruction::AddI(A7, Zero, 9));
+            result.push(Instruction::ECall);
+          }
         }
       }
 

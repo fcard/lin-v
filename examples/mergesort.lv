@@ -10,25 +10,25 @@ function main
 end
 
 function mergesort(array, n)
-  mergesort:aux(array, 0, n)
+  let reg buffer = @malloc(4*n)
+  mergesort:aux(array, 0, n, buffer)
 end
 
-function mergesort:aux(array, start, fin)
+function mergesort:aux(array, start, fin, buffer)
   if (fin - start) <= 1
     return
   end
   
   let reg mid = (start + fin) >> 1
-  mergesort:aux(array, start, mid)
-  mergesort:aux(array, mid, fin)
-  merge(array, start, mid, fin)
+  mergesort:aux(array, start, mid, buffer)
+  mergesort:aux(array, mid, fin, buffer)
+  merge(array, start, mid, fin, buffer)
 end
 
-function merge(&w array, start, mid, fin)
+function merge(&w array, start, mid, fin, &w buffer)
   let reg i = start
   let reg j = mid
   let reg k = 0
-  let reg &w buffer = &BUFFER
 
   while (i < mid) && (j < fin)
     if array[i] < array[j]

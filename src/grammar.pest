@@ -84,7 +84,9 @@ ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" 
 LetStatement = { "let " ~ TypedIdentifier ~ ArraySize?  ~ "=" ~ Expr ~ LetBlock? ~ Break }
 LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
 ArraySize = { "[" ~ Word ~ "]" }
-Assignment = { Identifier ~ ("[" ~ Expr ~ "]")? ~ AssignmentOperator ~ Expr ~ Break }
+Assignment = { Identifier ~ ("[" ~ Expr ~ "]")? ~ (SingleAssignment | MultipleAssignment) }
+SingleAssignment = { AssignmentOperator ~ Expr ~ Break }
+MultipleAssignment = { ("," ~ Identifier ~ ("[" ~ Expr ~"]")?)+ ~ "=" ~ FunctionCall }
 DerefAssignment = { "*" ~ Assignment }
 Return = { "return" ~ ((Expr ~ ",")* ~ Expr)? ~ Break }
 Goto = { "goto " ~ Identifier ~ Break }

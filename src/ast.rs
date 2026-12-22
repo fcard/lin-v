@@ -84,6 +84,7 @@ pub enum Statement {
   Return(Vec<Expr>),
   Call(Symbol, Vec<Expr>),
   System(SystemFunction, Vec<Expr>),
+  Block(Vec<Statement>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

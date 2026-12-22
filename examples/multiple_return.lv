@@ -1,0 +1,14 @@
+function main
+  let stw a = 1
+  let stw b = 2
+
+  a, b = f(a,b)
+
+  @println(a)
+  @println(b)
+end
+
+function f(x,y)
+  return (x+y), (x-y)
+end
+

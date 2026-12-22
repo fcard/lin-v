@@ -326,42 +326,72 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         stmt = stmt.next().unwrap().into_inner();
       }
       let name = get_next_symbol!(stmt);
-      let op_pair;
       let ex_pair;
       let next_pair = stmt.next().unwrap(); 
-      if next_pair.as_rule() == Rule::AssignmentOperator {
-        op_pair = next_pair;
-        ex_pair = None;
-      } else {
-        op_pair = stmt.next().unwrap(); 
+      let assigntype;
+      if next_pair.as_rule() == Rule::Expr {
+        assigntype = stmt.next().unwrap(); 
         ex_pair = Some(next_pair);
+      } else {
+        ex_pair = None;
+        assigntype = next_pair;
       }
-      let op = match op_pair.as_str() {
-        "="  => AssignmentOperator::Eq,
-        "+=" => AssignmentOperator::Add,
-        "-=" => AssignmentOperator::Sub,
-        "*=" => AssignmentOperator::Mul,
-        "/=" => AssignmentOperator::Div,
-        "<<=" => AssignmentOperator::LSh,
-        ">>=" => AssignmentOperator::RSh,
-        "|=" => AssignmentOperator::Or,
-        "&=" => AssignmentOperator::And,
-        _ => unreachable!()
-      };
-      let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
-      if let Some(index_pair) = ex_pair {
-        let index = build_ast_from_expr(index_pair.into_inner(), ps);
-        if rule == Rule::DerefAssignment {
-          return Statement::DerefArrayAssignment(name, index, op, value);
+      if assigntype.as_rule() == Rule::SingleAssignment {
+        stmt = assigntype.into_inner();
+        let op_pair = stmt.next().unwrap(); 
+        let op = match op_pair.as_str() {
+          "="  => AssignmentOperator::Eq,
+          "+=" => AssignmentOperator::Add,
+          "-=" => AssignmentOperator::Sub,
+          "*=" => AssignmentOperator::Mul,
+          "/=" => AssignmentOperator::Div,
+          "<<=" => AssignmentOperator::LSh,
+          ">>=" => AssignmentOperator::RSh,
+          "|=" => AssignmentOperator::Or,
+          "&=" => AssignmentOperator::And,
+          _ => unreachable!()
+        };
+        let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+        if let Some(index_pair) = ex_pair {
+          let index = build_ast_from_expr(index_pair.into_inner(), ps);
+          if rule == Rule::DerefAssignment {
+            return Statement::DerefArrayAssignment(name, index, op, value);
+          } else {
+            return Statement::ArrayAssignment(name, index, op, value);
+          }
         } else {
-          return Statement::ArrayAssignment(name, index, op, value);
+          if rule == Rule::DerefAssignment {
+            return Statement::ArrayAssignment(name, Expr::Word(Word::Unsigned(0)), op, value);
+          } else {
+            return Statement::Assignment(name, op, value);
+          }
         }
       } else {
-        if rule == Rule::DerefAssignment {
-          return Statement::ArrayAssignment(name, Expr::Word(Word::Unsigned(0)), op, value);
+        let mut assigns = Vec::new();
+        if let Some(index_pair) = ex_pair {
+          let index = build_ast_from_expr(index_pair.into_inner(), ps);
+          assigns.push(Statement::ArrayAssignment(name, index, AssignmentOperator::Eq, Expr::Ret(0)));
         } else {
-          return Statement::Assignment(name, op, value);
+          assigns.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
         }
+        let mut r = 1;
+        stmt = assigntype.into_inner();
+        let mut next_pair = stmt.next().unwrap(); 
+        while !stmt.is_empty() {
+          let n = get_symbol(String::from(next_pair.as_str()), ps);
+          next_pair = stmt.next().unwrap(); 
+          if next_pair.as_rule() == Rule::Expr {
+            let index = build_ast_from_expr(next_pair.into_inner(), ps);
+            next_pair = stmt.next().unwrap(); 
+            assigns.push(Statement::ArrayAssignment(n, index, AssignmentOperator::Eq, Expr::Ret(r)));
+          } else {
+            assigns.push(Statement::Assignment(n, AssignmentOperator::Eq, Expr::Ret(r)));
+          }
+          r += 1;
+        }
+        let fcall = build_ast_from_statement(Pairs::single(next_pair), ps);
+        assigns.insert(0, fcall);
+        return Statement::Block(assigns);
       }
     }
 

@@ -127,6 +127,10 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       }
     }
 
+    Statement::Block(body) => {
+      return simplify_body(body, ts, sn);
+    }
+
     Statement::If(condition, body, elsc) => {
       let (cond, mut cond_stmt, n) = simplify_boolean_expr(condition, ts, sn);
       let mut unlets = Vec::new();

@@ -4,6 +4,7 @@ use crate::simplify::*;
 use crate::machine_ast::*;
 use crate::saved::*;
 use crate::consts::*;
+use crate::optimize::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -411,9 +412,10 @@ pub fn compile(src: &str, path: &str) -> String {
   result.push(format!("  jal ra, linv.label{}", main.0));
   result.push(String::from("  addi a7, zero, 10"));
   result.push(String::from("  ecall"));
-  for tx in text {
+  for tx in optimize(text) {
     let cr = compile_reg;
     match tx {
+      Instruction::Blank => {}
       Instruction::Label(Symbol(n)) => {
         result.push(format!("linv.label{}:", n));
       }

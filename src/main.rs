@@ -9,6 +9,7 @@ mod consts;
 mod simplify;
 mod saved;
 mod compile;
+mod optimize;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let src = "

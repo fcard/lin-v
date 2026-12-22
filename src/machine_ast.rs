@@ -84,6 +84,7 @@ pub enum Instruction {
   Sub(Register, Register, Register),
   XOr(Register, Register, Register),
   XOrI(Register, Register, i16),
+  Blank,
 }
 
 #[derive(Clone,Debug,PartialEq)]

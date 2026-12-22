@@ -1192,7 +1192,21 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             }
           }
           Var::LocalStack(s,t) => {
-            if (vax.requires_register_to_load() && vix.requires_register_to_load()) ||
+            if let Value::Immediate(imm) = vix {
+              ls.with_register(&mut result, |r,rt| {
+                let ra = vax.into_register(Some(rt), r);
+                if ax.global_type().is_byte_pointer() {
+                  r.push(Instruction::LW(rt, ra, imm));
+                } else {
+                  r.push(Instruction::LW(rt, ra, 4*imm));
+                }
+                if t.is_byte_type() {
+                  r.push(Instruction::SB(rt, Register::SP, s));
+                } else {
+                  r.push(Instruction::SW(rt, Register::SP, s));
+                }
+              });
+            } else if (vax.requires_register_to_load() && vix.requires_register_to_load()) ||
                (!ax.global_type().is_byte_pointer()) {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
@@ -1223,18 +1237,31 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             }
           }
           Var::Global(t) => {
-            ls.with2_register(&mut result, |r,rt1,rt2| {
-              let ra = vax.into_register(Some(rt1), r);
-              let ri = vix.into_register(Some(rt2), r);
-              if ax.global_type().is_byte_pointer() {
-                r.push(Instruction::Add(rt1, ra, ri));
-              } else {
-                r.push(Instruction::SLLI(rt2, ri, 2));
-                r.push(Instruction::Add(rt1, ra, rt2));
-              }
-              r.push(Instruction::LA(rt2, name));
-              r.push(Instruction::sx(t, rt1, rt2, 0));
-            });
+            if let Value::Immediate(imm) = vix {
+              ls.with2_register(&mut result, |r,rt1,rt2| {
+                let ra = vax.into_register(Some(rt1), r);
+                if ax.global_type().is_byte_pointer() {
+                  r.push(Instruction::LW(rt1, ra, imm));
+                } else {
+                  r.push(Instruction::LW(rt1, ra, 4*imm));
+                }
+                r.push(Instruction::LA(rt2, name));
+                r.push(Instruction::sx(t, rt1, rt2, 0));
+              });
+            } else {
+              ls.with2_register(&mut result, |r,rt1,rt2| {
+                let ra = vax.into_register(Some(rt1), r);
+                let ri = vix.into_register(Some(rt2), r);
+                if ax.global_type().is_byte_pointer() {
+                  r.push(Instruction::Add(rt1, ra, ri));
+                } else {
+                  r.push(Instruction::SLLI(rt2, ri, 2));
+                  r.push(Instruction::Add(rt1, ra, rt2));
+                }
+                r.push(Instruction::LA(rt2, name));
+                r.push(Instruction::sx(t, rt1, rt2, 0));
+              });
+            }
           }
           Var::Const(_,_) | Var::Function(_) => {
             panic!("cannot assign to constant");
@@ -1258,7 +1285,11 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
         match nx {
           Var::LocalReg(rd,_) => {
-            if vax.requires_register_to_load() && vix.requires_register_to_load() {
+            if let Value::Immediate(imm) = vix {
+              let ra = vax.into_register(Some(rd), &mut result);
+              result.push(Instruction::alx(ax.global_type(), rd, ra, imm));
+
+            } else if vax.requires_register_to_load() && vix.requires_register_to_load() {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
@@ -1283,7 +1314,13 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             }
           }
           Var::LocalStack(s,t) => {
-            if vax.requires_register_to_load() || vix.requires_register_to_load() {
+            if let Value::Immediate(imm) = vix {
+              ls.with_register(&mut result, |r,rt| {
+                let ra = vax.into_register(Some(rt), r);
+                r.push(Instruction::alx(ax.global_type(), rt, ra, imm));
+                r.push(Instruction::sx(t, rt, Register::SP, s));
+              });
+            } else if vax.requires_register_to_load() || vix.requires_register_to_load() {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
@@ -1312,15 +1349,24 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             }
           }
           Var::Global(t) => {
-            ls.with2_register(&mut result, |r,rt1,rt2| {
-              let ra = vax.into_register(Some(rt1), r);
-              let ri = vix.into_register(Some(rt2), r);
-              r.push(Instruction::ix(ax.global_type(), rt2, ri));
-              r.push(Instruction::Add(rt2, ra, rt2));
-              r.push(Instruction::lx(ax.global_type(), rt2, rt2, 0));
-              r.push(Instruction::LA(rt1, name));
-              r.push(Instruction::sx(t, rt2, rt1, 0));
-            });
+            if let Value::Immediate(imm) = vix {
+              ls.with2_register(&mut result, |r,rt1,rt2| {
+                let ra = vax.into_register(Some(rt2), r);
+                r.push(Instruction::alx(ax.global_type(), rt2, ra, imm));
+                r.push(Instruction::LA(rt1, name));
+                r.push(Instruction::sx(t, rt2, rt1, 0));
+              });
+            } else {
+              ls.with2_register(&mut result, |r,rt1,rt2| {
+                let ra = vax.into_register(Some(rt1), r);
+                let ri = vix.into_register(Some(rt2), r);
+                r.push(Instruction::ix(ax.global_type(), rt2, ri));
+                r.push(Instruction::Add(rt2, ra, rt2));
+                r.push(Instruction::lx(ax.global_type(), rt2, rt2, 0));
+                r.push(Instruction::LA(rt1, name));
+                r.push(Instruction::sx(t, rt2, rt1, 0));
+              });
+            }
           }
           Var::Const(_,_) | Var::Function(_) => {
             panic!("cannot assign to constant");

@@ -360,7 +360,7 @@ impl Type {
   }
 
 
-  fn ptr_depth(self) -> usize {
+  pub fn ptr_depth(self) -> usize {
     self.global_type().ptr_depth()
   }
 

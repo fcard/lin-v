@@ -36,7 +36,7 @@ Break = _{ ("\r\n" | "\n" | ";")+ | EOI }
 
 WHITESPACE = _{ " " | "\t" | "\r" }
 
-COMMENT = { "#" ~ (!"\n" ~ ANY)* }
+COMMENT = { "#" ~ (!"\n" ~ ANY)* ~ "\n" }
 
 WordArray = { "[" ~ (Word ~ ",")* ~ Word ~ ","? ~ "]" }
 ByteArray = { "[" ~ (Byte ~ ",")* ~ Byte ~ ","? ~ "]" }

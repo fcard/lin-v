@@ -82,6 +82,8 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         } else {
           n = saved.stack_last + (4 - (saved.stack_last % 4));
         }
+        saved.stack_vals.insert(*p, n);
+        saved.stack_last = n + 4 + 4*s;
       }
 
       Statement::LetTempArray(p, Type::Stack(GlobalType::Byte(d)), size) => {

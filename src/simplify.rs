@@ -282,13 +282,13 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       ts, sn+1);
     }
 
-    Statement::ArrayAssignment(name, Expr::Loc(SymLoc(index,_,_)), AssignmentOperator::Eq, Expr::Loc(SymLoc(vx,_,_))) => {
+    Statement::ArrayAssignment(name, Expr::Loc(iloc @ SymLoc(index,_,_)), AssignmentOperator::Eq, Expr::Loc(SymLoc(vx,_,_))) => {
       let (sloc, mut stmt, n) = simplify_lvalue(name, ts, sn);
-      stmt.push(Statement::ArrayAssignmentLoc(sloc, SimpleIndex::Loc(SLOC(index)), SLOC(vx)));
+      stmt.push(Statement::ArrayAssignmentLoc(sloc, SimpleIndex::Loc(addtype(iloc,ts)), SLOC(vx)));
       return (stmt, sn);
     }
 
-    Statement::ArrayAssignment(name, Expr::Word(w), AssignmentOperator::Eq, Expr::Loc(SymLoc(vx,_,_))) => {
+    Statement::ArrayAssignment(name, Expr::Word(w), AssignmentOperator::Eq, Expr::Loc(vloc @ SymLoc(vx,_,_))) => {
       let (sloc, mut stmt,  n) = simplify_lvalue(name, ts, sn);
       let simple_index = match w {
         Word::Unsigned(n @ 0..2048) => SimpleIndex::Immediate(n as i16),
@@ -296,7 +296,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         Word::Unsigned(n) => SimpleIndex::Word(n as i32),
         Word::Signed(n) => SimpleIndex::Word(n),
       };
-      stmt.push(Statement::ArrayAssignmentLoc(sloc, simple_index, SLOC(vx)));
+      stmt.push(Statement::ArrayAssignmentLoc(sloc, simple_index, addtype(vloc,ts)));
       return (stmt, sn);
     }
 
@@ -305,7 +305,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let (mut expr_stmt, n) = simplify_expr_with_reg(vx, value, ts, sn+1);
       let (sloc, mut name_stmt,  n) = simplify_lvalue(name, ts, n);
       expr_stmt.append(&mut name_stmt);
-      expr_stmt.push(Statement::ArrayAssignmentLoc(sloc, SimpleIndex::Loc(index), SLOC(vx)));
+      expr_stmt.push(Statement::ArrayAssignmentLoc(sloc, SimpleIndex::Loc(addtype(index,ts)), SLOC(vx)));
       expr_stmt.insert(0, Statement::LetTemp(vx, TRW));
       expr_stmt.push(Statement::Unlet(vx));
       return (expr_stmt, n);
@@ -362,8 +362,13 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         AssignmentOperator::And => BinaryOperator::And,
         _ => unreachable!()
       };
-      let v = Expr::Binary(Box::new(Expr::LValue(Box::new(name.clone()))), binop, Box::new(value));
-      return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], ts, sn);
+      if let LValue::Dot(ll,_) = name.clone() && ll.type_of(&ts.ts, &ts.st).ptr_depth() == 1 {
+        let v = Expr::Binary(Box::new(Expr::LValue(Box::new(name.clone()))), binop, Box::new(value));
+        return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], ts, sn);
+      } else {
+        let v = Expr::Binary(Box::new(Expr::Loc(name.clone().into_symloc(&ts.ts, &ts.st))), binop, Box::new(value));
+        return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], ts, sn);
+      }
     }
     Statement::Return(values) => {
       let mut expr_stmt = Vec::new();
@@ -425,16 +430,16 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
 
 fn simplify_boolean_expr(ast: BooleanExpr, ts: &mut Types, sn: usize) -> (BooleanExpr, Vec<Statement>, usize) {
   match ast {
-    BooleanExpr::Loc(SymLoc(name,t,offset)) => {
+    BooleanExpr::Loc(symloc @ SymLoc(name,t,offset)) => {
       if let Some(Type::Stack(_)|Type::Global(_)) = ts.get(&name) {
         let mut p = Symbol(sn);
         let mut stmt = vec![
           Statement::LetTemp(p, TRW),
-          Statement::AssignmentLoc(SLOC(p), Expr::Loc(SymLoc(name,t,offset)))
+          Statement::AssignmentLoc(SLOC(p), Expr::Loc(addtype(symloc,ts)))
         ];
         return (BooleanExpr::Loc(SLOC(p)), stmt, sn+1);
       } else {
-        return (BooleanExpr::Loc(SymLoc(name, t, offset)), vec![], sn);
+        return (BooleanExpr::Loc(addtype(symloc,ts)), vec![], sn);
       }
     }
 
@@ -454,8 +459,8 @@ fn simplify_boolean_expr(ast: BooleanExpr, ts: &mut Types, sn: usize) -> (Boolea
 
     BooleanExpr::Not(negated) => {
       let new_condition = match *negated {
-        a @ BooleanExpr::Loc(_) => {
-          return (BooleanExpr::Not(Box::new(a)), vec![], sn);
+        BooleanExpr::Loc(s) => {
+          return (BooleanExpr::Not(Box::new(BooleanExpr::Loc(addtype(s,ts)))), vec![], sn);
         }
         BooleanExpr::Literal(b) => {
           BooleanExpr::Literal(!b)
@@ -505,7 +510,7 @@ fn negate_cmp_op(op: ComparisonOperator) -> ComparisonOperator {
 
 fn simplify_expr(ast: Expr, ts: &mut Types, sn: usize) -> (SymLoc, Vec<Statement>, usize) {
   if let Expr::Loc(s) = ast {
-    return (s, vec![], sn);
+    return (addtype(s,ts), vec![], sn);
   } else if let Expr::LValue(lv) = ast {
     if let Some((symloc, Option::None)) = simplify_simple_lvalue(*lv.clone(), ts) {
       return (symloc, vec![], sn);

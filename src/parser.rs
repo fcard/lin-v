@@ -205,6 +205,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
         });
       }
       Rule::EOI => {}
+      Rule::COMMENT => {}
       _ => unreachable!()
     }
   }
@@ -585,8 +586,12 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
         }
         return Expr::Call(Box::new(name), args);
       } else {
-        if let Some(ex) = ps.define_map.get(&name.clone().sym().0) {
-          return ex.clone();
+        if let LValue::Sym(sym) = name {
+          if let Some(ex) = ps.define_map.get(&sym.0) {
+            return ex.clone();
+          } else {
+            return Expr::Loc(SymLoc(sym, GlobalType::Unknown, 0));
+          }
         } else {
           return Expr::LValue(Box::new(name));
         }

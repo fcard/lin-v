@@ -28,7 +28,6 @@ function main
 
   modify_point(&p)
   modify_point(&ln.a)
-
   
   @println(p.x)
   @println(p.y)

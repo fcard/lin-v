@@ -11,17 +11,17 @@ function main
   @println(b)
   @println(c)
   
-  a = &ARRAY
-  b = &ARRAY[2]
-  c = &a[i]
+  let reg &word x = &ARRAY
+  let reg &word y = &ARRAY[2]
+  let reg &word z = &x[i]
 
-  @println(a[0])
-  @println(b[0])
-  @println(c[0])
+  @println(x[0])
+  @println(y[0])
+  @println(z[0])
 
   ARRAY[0] = 10
-  a[1] = 20
-  b[0] = 30
+  x[1] = 20
+  y[0] = 30
 
   @println(ARRAY[0])
   @println(ARRAY[1])

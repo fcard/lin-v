@@ -237,23 +237,23 @@ fn remove_nops(text: Vec<Instruction>) -> Vec<Instruction> {
         if found_labels.contains(&label) {
           ntext.push(inst);
         } else {
-          let mut m0 = vec![];
-          let mut m1 = vec![inst];
+          let mut m = vec![];
           let mut found = false;
           while let Instruction::Label(lb) = text[j] {
             if lb == label {
+              m.push(text[j]);
               j += 1;
               found = true;
               break;
             }
-            m0.push(text[j]);
-            m1.push(text[j]);
+            m.push(text[j]);
             j += 1;
           }
           if found {
-            ntext.append(&mut m0);
+            ntext.append(&mut m);
           } else {
-            ntext.append(&mut m1);
+            ntext.push(inst);
+            ntext.append(&mut m);
           }
         }
       }

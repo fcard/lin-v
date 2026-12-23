@@ -1001,7 +1001,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               });
             }
           }
-          Var::LocalStack(s,t) => {
+          Var::LocalStack(s,_) => {
             if vpx.requires_register_to_load() {
               ls.with_register(&mut result, |r,rt| {
                 let rv = vpx.into_register(Some(rt), r);
@@ -1554,7 +1554,11 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               }
             }
             Var::LocalStack(s,_) => {
-              result.push(Instruction::LW(ax, Register::SP, s+po));
+              if t.is_byte_type() {
+                result.push(Instruction::LB(ax, Register::SP, s+po));
+              } else {
+                result.push(Instruction::LW(ax, Register::SP, s+po));
+              }
             }
             px @ (Var::Const(_,_) | Var::Function(_)) => {
               Value::Var(SymLoc(p,t,po), px).into_register(Some(ax), &mut result);
@@ -1608,7 +1612,11 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               }
             }
             Var::LocalStack(s,_) => {
-              result.push(Instruction::LW(ax, Register::SP, s+po));
+              if t.is_byte_type() {
+                result.push(Instruction::LB(ax, Register::SP, s+po));
+              } else {
+                result.push(Instruction::LW(ax, Register::SP, s+po));
+              }
             }
             px @ Var::Const(_,_) => {
               Value::Var(SymLoc(p,t,po), px).into_register(Some(ax), &mut result);

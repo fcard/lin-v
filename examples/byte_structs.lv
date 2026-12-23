@@ -1,0 +1,25 @@
+struct ByteStruct
+  byte a
+  byte b
+end
+
+struct MixedStruct
+  byte a
+  word b
+end
+
+function main
+  let st:ByteStruct x = 0
+  let st:MixedStruct y = 0
+
+  x.a = 10
+  x.b = 20
+  
+  y.a = 30
+  y.b = 40
+
+  @println(x.a)
+  @println(x.b)
+  @println(y.a)
+  @println(y.b)
+end

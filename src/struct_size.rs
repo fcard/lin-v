@@ -20,7 +20,7 @@ pub fn find_struct_sizes(top: &mut Top) {
         GlobalType::Unknown => unreachable!(),
       };
       if s != 1 && offset % 4 != 0 {
-        f.offset = offset + (4 - (offset % 4));
+        offset = offset + (4 - (offset % 4));
       }
       f.offset = offset;
       offset += s as i16;
@@ -38,21 +38,29 @@ fn find_struct_size_single(top: &Top, name: &Symbol, mut m: HashSet<Symbol>, sz:
   if sz.get(name).cloned().unwrap_or(0) == 0 {
     let mut size = 0;
     for field in def.fields.keys().cloned() {
+      let s;
       match def.fields.get(&field).unwrap().gtype {
-        GlobalType::Byte(0) => { size += 1; }
-        GlobalType::Byte(_) => { size += 4; }
-        GlobalType::Word(_) => { size += 4; }
-        GlobalType::String(_) => { size += 4; }
+        GlobalType::Byte(0) => { s = 1; }
+        GlobalType::Byte(_) => { s = 4; }
+        GlobalType::Word(_) => { s = 4; }
+        GlobalType::String(_) => { s = 4; }
         GlobalType::Struct(sname, 0) => {
           if m.contains(&sname) {
             panic!("cycle found in struct");
           }
           find_struct_size_single(top, &sname, m.clone(), sz);
-          size += sz.get(&sname).cloned().unwrap();
+          s = sz.get(&sname).cloned().unwrap();
         }
-        GlobalType::Struct(sname, _) => { size += 4; }
+        GlobalType::Struct(sname, _) => { s = 4; }
         GlobalType::Unknown => unreachable!(),
       }
+      if s != 1 && size % 4 != 0 {
+        size += size + (4 - (size % 4));
+      }
+      size += s;
+    }
+    if size != 1 && size % 4 != 0 {
+      size = size + (4 - (size % 4));
     }
     sz.insert(*name, size);
   }

@@ -722,7 +722,10 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
     symbol_n = ls.symbol_n;
     instructions.push(Instruction::Label(name));
     let n = function.saved.len() + ls.max_reg;
-    let k = (function.stack_size + ls.spill*4) as i16;
+    let mut k = (function.stack_size + ls.spill*4) as i16;
+    if k % 4 != 0 {
+      k += 4 - (k % 4);
+    }
     instructions.push(Instruction::AddI(SP, SP, -k - i16::try_from(4 * (n+1)).unwrap()));
     instructions.push(Instruction::SW(RA, SP, k));
     for i in 0..n {

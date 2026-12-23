@@ -6,20 +6,33 @@ end
 struct MixedStruct
   byte a
   word b
+  byte c
 end
+
+struct ByteWrap
+  byte contents
+end 
+
 
 function main
   let st:ByteStruct x = 0
   let st:MixedStruct y = 0
+  let st:ByteWrap z = 0
 
   x.a = 10
   x.b = 20
   
   y.a = 30
   y.b = 40
+  y.c = 50
+
+  z.contents = 88
+
 
   @println(x.a)
   @println(x.b)
   @println(y.a)
   @println(y.b)
+  @println(y.c)
+  @println(z.contents)
 end

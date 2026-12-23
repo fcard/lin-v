@@ -49,10 +49,15 @@ fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
 fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
-      Statement::LetTemp(p, Type::Stack(GlobalType::Struct(name,_))) => {
+      Statement::LetTemp(p, Type::Stack(GlobalType::Struct(name,k))) => {
         let n;
-        let z = saved.structs.get(&name).unwrap().size;
-        if saved.stack_last % 4 == 0 {
+        let z;
+        if *k == 0 {
+          z = saved.structs.get(&name).unwrap().size;
+        } else {
+          z = 4
+        }
+        if z != 1 && saved.stack_last % 4 == 0 {
           n = saved.stack_last;
         } else {
           n = saved.stack_last + (4 - (saved.stack_last % 4));

@@ -853,6 +853,18 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
                   return f(Expr::Loc(SymLoc(p,fd.gtype,fd.offset+offset)));
                 }
               }
+              Expr::LocIndex(SymLoc(p,t,offset), index) => {
+                let fd = t.getfield(field, &tsc.st);
+                let sym = Symbol(sn);
+                let rloc = SymLoc(sym, t, 0);
+                let block = Statement::Block(vec![
+                  Statement::LetTemp(sym, Type::Reg(t)),
+                  Statement::AssignmentLoc(rloc, Expr::RefLocIndex(SymLoc(p,t,offset), index)),
+                  f(Expr::RefField(rloc, fd.offset, fd.gtype)),
+                  Statement::Unlet(sym),
+                ]);
+                return block;
+              }
               Expr::LValue(lv) => {
                 if let Some((symloc, index)) = simplify_simple_lvalue(LValue::Dot(lv.clone(), field), &mut tsc) {
                   if let Some(ix) = index {
@@ -864,12 +876,12 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
                   panic!("lowering failed")
                 }
               }
-              _ => {
-                panic!("lowering failed")
+              a => {
+                panic!("lowering failed: {:?}", a)
               }
             }
           });
-          return simplify_expr_with_fn(g, Expr::LValue(ll), ts, sn);
+          return simplify_expr_with_fn(g, Expr::LValue(ll), ts, sn+1);
         }
       }
     }
@@ -939,18 +951,33 @@ fn simplify_expr_with_lvalue(lvalue: LValue, ast: Expr, ts: &mut Types, sn: usiz
         }
       }
       LValue::Dot(ll, field) => {
-        let (SymLoc(name, gt, offset), mut p, n) = simplify_expr(Expr::LValue(ll), ts, sn);
-        let ff = gt.getfield(field, &ts.st);
-        if gt.ptr_depth() == 1 {
+        if let Some((SymLoc(name, gt, offset), Some(index))) = simplify_simple_lvalue(*ll.clone(), ts) {
+          let ff = gt.getfield(field, &ts.st);
+          let refsym = Symbol(sn);
+          let refloc = SymLoc(refsym, gt, 0);
           let symloc = SymLoc(name, gt, offset);
-          let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(symloc, ff.offset, ff.gtype, ast, ts, n);
+          let mut p = vec![
+            Statement::LetTemp(refsym, Type::Reg(gt)),
+            Statement::AssignmentLoc(refloc, Expr::RefLocIndex(symloc, index)),
+          ];
+          let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(refloc, ff.offset, ff.gtype, ast, ts, sn);
           p.append(&mut expr_stmt);
+          p.push(Statement::Unlet(refsym));
           return (symloc, p, n);
         } else {
-          let symloc = SymLoc(name, ff.gtype, offset+ff.offset);
-          let (mut expr_stmt, n) = simplify_expr_with_loc(symloc, ast, ts, n);
-          p.append(&mut expr_stmt);
-          return (symloc, p, n);
+          let (SymLoc(name, gt, offset), mut p, n) = simplify_expr(Expr::LValue(ll), ts, sn);
+          let ff = gt.getfield(field, &ts.st);
+          if gt.ptr_depth() == 1 {
+            let symloc = SymLoc(name, gt, offset);
+            let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(symloc, ff.offset, ff.gtype, ast, ts, n);
+            p.append(&mut expr_stmt);
+            return (symloc, p, n);
+          } else {
+            let symloc = SymLoc(name, ff.gtype, offset+ff.offset);
+            let (mut expr_stmt, n) = simplify_expr_with_loc(symloc, ast, ts, n);
+            p.append(&mut expr_stmt);
+            return (symloc, p, n);
+          }
         }
       }
       _ => unreachable!()

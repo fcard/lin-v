@@ -263,6 +263,7 @@ struct LowerState {
   stack: HashMap<Symbol, usize>,
   stack_size: usize,
   spill: usize,
+  structs: HashMap<Symbol, StructDef>
 }
 
 #[derive(Clone, Debug)]
@@ -358,7 +359,7 @@ impl LowerState {
          saved_registers: Vec<Register>, end_label: Symbol,
          symbol_n: usize, max_reg: usize, reg_n: usize,
          saved: HashMap<Symbol,bool>, stack: HashMap<Symbol,usize>,
-         spill: usize, stack_size: usize) -> Self {
+         spill: usize, stack_size: usize, structs: HashMap<Symbol,StructDef>) -> Self {
     return LowerState {
       variables,
       temp_registers,
@@ -371,6 +372,7 @@ impl LowerState {
       spill,
       stack,
       stack_size,
+      structs
     };
   }
 
@@ -647,6 +649,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
   let data = ast.data;
   let text = ast.text;  
   let consts = ast.consts;  
+  let structs = ast.structs;
 
   let mut data_res = Vec::new();
 
@@ -718,7 +721,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
       }
     }
 
-    let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, end, symbol_n+1, 0, 0, saved, stack, 0, 0), body);
+    let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, end, symbol_n+1, 0, 0, saved, stack, 0, 0, structs.clone()), body);
     symbol_n = ls.symbol_n;
     instructions.push(Instruction::Label(name));
     let n = function.saved.len() + ls.max_reg;
@@ -751,6 +754,12 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
   let mut result = Instructions::new();
   for stmt in ast {
     match stmt {
+      Statement::Block(s) => {
+        let (p,n) = lower_body(ls.clone(), s);
+        ls.update(n);
+        result.append(p);
+      }
+
       Statement::If(condition, body, elsc) => {
         let elabel = Symbol(ls.symbol_n);
         ls.symbol_n += 1;
@@ -1098,11 +1107,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           Var::LocalReg(rd,_) => {
             if let Value::Immediate(imm) = vix {
               let ra = vax.into_register(Some(rd), &mut result);
-              if at.is_byte_pointer() {
-                result.push(Instruction::AddI(rd, ra, imm));
-              } else {
-                result.push(Instruction::AddI(rd, ra, 4*imm));
-              }
+              result.push(Instruction::AddI(rd, ra, (at.deref().size(&ls.structs) as i16)*imm));
 
             } else if vax.requires_register_to_load() && vix.requires_register_to_load() {
               ls.with_register(&mut result, |r,rt| {

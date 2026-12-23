@@ -1,0 +1,25 @@
+struct Point
+  word x
+  word y
+end
+
+struct ByteWrap
+  byte x
+end
+
+function main
+  let st:Point pa[10] = [[0; 10]]
+  let st:ByteWrap ba[10] = [[0; 10]]
+
+  pa[1].x = 1
+  pa[1].y = 2
+
+  ba[1].x = 4
+  ba[2].x = 8
+
+  @println(pa[1].x)
+  @println(pa[1].y)
+
+  @println(ba[1].x)
+  @println(ba[2].x)
+end

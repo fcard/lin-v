@@ -559,9 +559,24 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
     }
     Rule::ArrayExpr => {
       let mut array = Vec::new();
-      let elements = expair.into_inner();
-      for element in elements {
-        array.push(build_ast_from_expr(element.into_inner(), ps));
+      let short_or_long = expair.into_inner().next().unwrap();
+      if short_or_long.as_rule() == Rule::ShortArrayExpr {
+        let mut elements = short_or_long.into_inner();
+        let expr = build_ast_from_expr(elements.next().unwrap().into_inner(), ps);
+        let size = build_ast_from_word(elements.next().unwrap().into_inner());
+        let s = match size {
+          Word::Unsigned(n) if n > 0 => n,
+          Word::Signed(n) if n > 0 => n as u32,
+          _ => panic!("invalid size for short-form array")
+        };
+        for i in 0..s {
+          array.push(expr.clone());
+        }
+      } else {
+        let elements = short_or_long.into_inner();
+        for element in elements {
+          array.push(build_ast_from_expr(element.into_inner(), ps));
+        }
       }
       return Expr::Array(array);
     }

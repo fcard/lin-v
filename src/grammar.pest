@@ -101,7 +101,9 @@ Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 
 Expr = { StartsWithTerm | RefExpr | UnaryExpr | LValue | BooleanExpr | ArrayExpr | Malloc }
-ArrayExpr = { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }
+ArrayExpr = { ShortArrayExpr | LongArrayExpr }
+ShortArrayExpr = { "[[" ~ Expr ~ ";" ~ Word ~ "]]" }
+LongArrayExpr =  { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }
 Malloc = { "@malloc" ~ "(" ~ Expr ~ ")" }
 StartsWithTerm = { Term ~ BinaryExpr? }
 RefExpr = { "&" ~ LValue }

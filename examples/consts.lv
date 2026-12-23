@@ -6,6 +6,7 @@ const &word R = 0xffff0000
 function main
   @println(X)
   @println(Y)
+  @println(X+Y)
 
   *R = 30
   @println(*R)

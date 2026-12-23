@@ -37,7 +37,7 @@ fn eval_const_from_name(name: Symbol, b: &mut ByName) {
 
 fn eval_const_from_expr(e: Expr, b: &mut ByName) -> ConstValue {
   match e {
-    Expr::Ident(name) => {
+    Expr::Loc(SymLoc(name,_,_)) => {
       if !b.contains_key(&name) {
         panic!("undefined name or cycle found in constant");
       }

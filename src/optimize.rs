@@ -9,6 +9,7 @@ pub fn optimize(text: Vec<Instruction>) -> Vec<Instruction> {
 }
 
 fn join_assigns(mut text: Vec<Instruction>) -> Vec<Instruction> {
+  use Register::*;
   let mut i = 0;
   let mut j = 0;
   while i < text.len() {
@@ -44,9 +45,9 @@ fn join_assigns(mut text: Vec<Instruction>) -> Vec<Instruction> {
         (rdo, rs1o, rs2o) = (rd, Some(rs1), Some(rs2));
         insto = Box::new(move |rdp| Instruction::DivU(rdp,rs1,rs2));
       }
-      Instruction::LA(rd, label) => {
+      Instruction::LA(rd, label, offset) => {
         (rdo, rs1o, rs2o) = (rd, None, None);
-        insto = Box::new(move |rdp| Instruction::LA(rdp,label));
+        insto = Box::new(move |rdp| Instruction::LA(rdp,label,offset));
       }
       Instruction::LUI(rd, n) => {
         (rdo, rs1o, rs2o) = (rd, None, None);

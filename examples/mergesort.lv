@@ -1,8 +1,7 @@
 global word ARRAY = [0,7,3,5,4,8,1,9,2,6]
-global word BUFFER = [0,0,0,0,0,0,0,0,0,0]
 
 function main
-  mergesort(&ARRAY, 10)
+  mergesort(ARRAY, 10)
   for i from 0 to 9
     @println(ARRAY[i])
   end

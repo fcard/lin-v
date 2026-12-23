@@ -1,4 +1,5 @@
 #![allow(unused)]
+#![allow(non_snake_case)]
 
 use std::env;
 use std::fs::*;
@@ -6,6 +7,7 @@ mod parser;
 mod ast;
 mod machine_ast;
 mod consts;
+mod struct_size;
 mod simplify;
 mod saved;
 mod compile;

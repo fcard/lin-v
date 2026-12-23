@@ -1,9 +1,43 @@
 use crate::ast::*;
 use std::collections::HashMap;
 
-type Types = HashMap<Symbol, Type>;
+#[derive(Clone)]
+struct Types {
+  ts: HashMap<Symbol, Type>,
+  st: HashMap<Symbol, StructDef>,
+}
+
+impl Types {
+  fn new() -> Self {
+    Types { ts: HashMap::new(), st: HashMap::new() }
+  }
+
+  fn insert(&mut self, sym: Symbol, t: Type) {
+    self.ts.insert(sym, t);
+  }
+
+  fn contains_key(&self, sym: &Symbol) -> bool {
+    self.ts.contains_key(sym)
+  }
+
+  fn get(&self, sym: &Symbol) -> Option<&Type> {
+    self.ts.get(sym)
+  }
+}
 
 const TRW: Type = Type::Reg(GlobalType::Word(0));
+
+fn SLOC(s: Symbol) -> SymLoc {
+  SymLoc(s, GlobalType::Word(0), 0)
+}
+
+fn addtype(s: SymLoc, ts: &Types) -> SymLoc {
+  if s.1 == GlobalType::Unknown {
+    SymLoc(s.0, ts.get(&s.0).unwrap_or(&TRW).global_type(), s.2)
+  } else {
+    s
+  }
+}
 
 pub fn simplify(mut ast: Top, mut sn: usize) -> (Top, usize) {
   let mut new_text = Vec::new();
@@ -13,6 +47,9 @@ pub fn simplify(mut ast: Top, mut sn: usize) -> (Top, usize) {
   }
   for c in &ast.consts {
     types.insert(c.name, Type::Const(c.ctype));
+  }
+  for (s, def) in &ast.structs {
+    types.st.insert(*s, def.clone());
   }
   for function in ast.text {
     let mut ts = types.clone();
@@ -173,9 +210,8 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let end = Symbol(sn+2);
       let (mut from_stmt, n) = simplify_expr_with_reg(name, from, ts, sn+3);
       let (mut to_stmt, n) = simplify_expr_with_reg(to_reg, to, ts, n);
-      body.push(Statement::Assignment(name,
-        AssignmentOperator::Eq,
-        Expr::Binary(Box::new(Expr::Ident(name)),
+      body.push(Statement::AssignmentLoc(SLOC(name),
+        Expr::Binary(Box::new(Expr::Loc(SLOC(name))),
                      BinaryOperator::Add,
                      Box::new(Expr::Word(Word::Signed(1))))));
       new_stmt.push(Statement::LetTemp(name, TRW));
@@ -184,7 +220,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       new_stmt.append(&mut to_stmt);
       new_stmt.push(Statement::Label(start));
       new_stmt.push(Statement::While(
-        BooleanExpr::ComparisonSym(name, ComparisonOperator::LEq, to_reg), body));
+        BooleanExpr::ComparisonSym(SLOC(name), ComparisonOperator::LEq, SLOC(to_reg)), body));
       new_stmt.push(Statement::Label(end));
       new_stmt.push(Statement::Unlet(name));
       new_stmt.push(Statement::Unlet(to_reg));
@@ -195,22 +231,23 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       return (expr_stmt, n);
     }
     Statement::LetArray(name, value, size) => {
+      ts.insert(name.1, name.0.sref());
       match value {
         Expr::Array(array) => {
           let mut stmt = vec![Statement::LetTempArray(name.1, name.0, size)];
           let array_tmp = Symbol(sn);
-          let array_tmp_e = Expr::Ident(array_tmp);
+          let array_tmp_e = Expr::Loc(SLOC(array_tmp));
           stmt.push(Statement::LetTemp(array_tmp, TRW));
-          stmt.push(Statement::Assignment(array_tmp, AssignmentOperator::Eq, array_tmp_e));
+          stmt.push(Statement::AssignmentLoc(SLOC(array_tmp), array_tmp_e));
           let mut i = 0;
           let mi = if name.0.global_type().is_byte_type() {4096} else {1024};
           let ei = Expr::Word(Word::Unsigned(4096));
           for elt in array {
             if i >= mi {
               i = 0;
-              stmt.push(Statement::Assignment(array_tmp, AssignmentOperator::Add, ei.clone()));
+              stmt.push(Statement::Assignment(LValue::Sym(array_tmp), AssignmentOperator::Add, ei.clone()));
             }
-            stmt.push(Statement::ArrayToArraySubAssignment(array_tmp, i, elt));
+            stmt.push(Statement::ArrayToArraySubAssignment(SLOC(array_tmp), i, elt));
             i += 1;
           }
           stmt.push(Statement::Unlet(array_tmp));
@@ -227,44 +264,65 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
 
     Statement::ArrayToArraySubAssignment(array, i, value) => {
       let (name, mut expr_stmt, n) = simplify_expr(value, ts, sn);
-      expr_stmt.push(Statement::ArrayToArraySubAssignmentSym(array, i, name));
-      expr_stmt.push(Statement::Unlet(name));
+      expr_stmt.push(Statement::ArrayToArraySubAssignmentLoc(array, i, name));
+      expr_stmt.push(Statement::Unlet(name.0));
       return (expr_stmt, n);
     }
 
     Statement::DerefArrayAssignment(name, index, op, value) => {
       let p = Symbol(sn);
-      let a = Expr::Index(Box::new(Expr::Ident(name)), Box::new(index));
+      let q = Symbol(sn);
+      let a = Expr::Index(Box::new(Expr::LValue(Box::new(name.clone()))), Box::new(index));
       return simplify_body(vec![
         Statement::LetTemp(p, TRW),
         Statement::Assignment(name, AssignmentOperator::Eq, a),
-        Statement::ArrayAssignment(p, Expr::Word(Word::Unsigned(0)), AssignmentOperator::Eq, value),
+        Statement::ArrayAssignment(LValue::Sym(p), Expr::Word(Word::Unsigned(0)), AssignmentOperator::Eq, value),
         Statement::Unlet(p),
       ],
       ts, sn+1);
     }
 
-    Statement::ArrayAssignment(name, Expr::Ident(index), AssignmentOperator::Eq, Expr::Ident(vx)) => {
-      return (vec![Statement::ArrayAssignmentSym(name, index, vx)], sn);
+    Statement::ArrayAssignment(name, Expr::Loc(SymLoc(index,_,_)), AssignmentOperator::Eq, Expr::Loc(SymLoc(vx,_,_))) => {
+      let (sloc, mut stmt, n) = simplify_lvalue(name, ts, sn);
+      stmt.push(Statement::ArrayAssignmentLoc(sloc, SimpleIndex::Loc(SLOC(index)), SLOC(vx)));
+      return (stmt, sn);
     }
 
-    Statement::ArrayAssignment(name, Expr::Word(w), AssignmentOperator::Eq, Expr::Ident(vx)) => {
-      return (vec![Statement::ArrayAssignmentWord(name, w, vx)], sn);
+    Statement::ArrayAssignment(name, Expr::Word(w), AssignmentOperator::Eq, Expr::Loc(SymLoc(vx,_,_))) => {
+      let (sloc, mut stmt,  n) = simplify_lvalue(name, ts, sn);
+      let simple_index = match w {
+        Word::Unsigned(n @ 0..2048) => SimpleIndex::Immediate(n as i16),
+        Word::Signed(n @ -2048..2048) => SimpleIndex::Immediate(n as i16),
+        Word::Unsigned(n) => SimpleIndex::Word(n as i32),
+        Word::Signed(n) => SimpleIndex::Word(n),
+      };
+      stmt.push(Statement::ArrayAssignmentLoc(sloc, simple_index, SLOC(vx)));
+      return (stmt, sn);
     }
 
-    Statement::ArrayAssignment(name, Expr::Ident(index), AssignmentOperator::Eq, value) => {
+    Statement::ArrayAssignment(name, Expr::Loc(index), AssignmentOperator::Eq, value) => {
       let vx = Symbol(sn);
       let (mut expr_stmt, n) = simplify_expr_with_reg(vx, value, ts, sn+1);
-      expr_stmt.push(Statement::ArrayAssignmentSym(name, index, vx));
+      let (sloc, mut name_stmt,  n) = simplify_lvalue(name, ts, n);
+      expr_stmt.append(&mut name_stmt);
+      expr_stmt.push(Statement::ArrayAssignmentLoc(sloc, SimpleIndex::Loc(index), SLOC(vx)));
       expr_stmt.insert(0, Statement::LetTemp(vx, TRW));
       expr_stmt.push(Statement::Unlet(vx));
       return (expr_stmt, n);
     }
 
     Statement::ArrayAssignment(name, Expr::Word(w), AssignmentOperator::Eq, value) => {
+      let simple_index = match w {
+        Word::Unsigned(n @ 0..2048) => SimpleIndex::Immediate(n as i16),
+        Word::Signed(n @ -2048..2048) => SimpleIndex::Immediate(n as i16),
+        Word::Unsigned(n) => SimpleIndex::Word(n as i32),
+        Word::Signed(n) => SimpleIndex::Word(n),
+      };
       let vx = Symbol(sn);
       let (mut expr_stmt, n) = simplify_expr_with_reg(vx, value, ts, sn+1);
-      expr_stmt.push(Statement::ArrayAssignmentWord(name, w, vx));
+      let (sloc, mut name_stmt,  n) = simplify_lvalue(name, ts, n);
+      expr_stmt.append(&mut name_stmt);
+      expr_stmt.push(Statement::ArrayAssignmentLoc(sloc, simple_index, SLOC(vx)));
       expr_stmt.insert(0, Statement::LetTemp(vx, TRW));
       expr_stmt.push(Statement::Unlet(vx));
       return (expr_stmt, n);
@@ -275,8 +333,11 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let ix = Symbol(sn+1);
       let (mut expr_stmt, n) = simplify_expr_with_reg(vx, value, ts, sn+2);
       let (mut indx_stmt, n) = simplify_expr_with_reg(ix, index, ts, n);
+      let (sloc, mut name_stmt,  n) = simplify_lvalue(name, ts, n);
       expr_stmt.append(&mut indx_stmt);
-      expr_stmt.push(Statement::ArrayAssignmentSym(name, ix, vx));
+      expr_stmt.append(&mut name_stmt);
+      expr_stmt.push(Statement::ArrayAssignmentLoc(
+        sloc, SimpleIndex::Loc(SLOC(ix)), SLOC(vx)));
       expr_stmt.insert(0, Statement::LetTemp(vx, TRW));
       expr_stmt.insert(0, Statement::LetTemp(ix, TRW));
       expr_stmt.push(Statement::Unlet(vx));
@@ -285,7 +346,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
     }
 
     Statement::Assignment(name, AssignmentOperator::Eq, value) => {
-      let (expr_stmt, n) = simplify_expr_with_reg(name, value, ts, sn);
+      let (_, expr_stmt, n) = simplify_expr_with_lvalue(name, value, ts, sn);
       return (expr_stmt, n);
     }
 
@@ -301,7 +362,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         AssignmentOperator::And => BinaryOperator::And,
         _ => unreachable!()
       };
-      let v = Expr::Binary(Box::new(Expr::Ident(name)), binop, Box::new(value));
+      let v = Expr::Binary(Box::new(Expr::LValue(Box::new(name.clone()))), binop, Box::new(value));
       return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], ts, sn);
     }
     Statement::Return(values) => {
@@ -312,7 +373,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         let sym = Symbol(sn);
         let (mut stmt, n) = simplify_expr_with_reg(sym, value, ts, sn+1);
         expr_stmt.push(Statement::LetTemp(sym, TRW));
-        exprs.push(Expr::Ident(sym));
+        exprs.push(Expr::Loc(SLOC(sym)));
         unlets.push(Statement::Unlet(sym));
         expr_stmt.append(&mut stmt);
         sn = n;
@@ -321,17 +382,20 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       expr_stmt.append(&mut unlets);
       return (expr_stmt, sn);
     }
-    Statement::Call(name, args) => {
+    Statement::Call(lvalue, args) => {
       let mut new_stmt = Vec::new();
       let mut new_expr = Vec::new();
       let pn = sn;
+      let (sloc, mut func_stmt, n) = simplify_lvalue(*lvalue, ts, sn);
+      sn = n;
+      new_stmt.append(&mut func_stmt);
       for arg in args {
         let (expr, mut expr_stmt, n) = simplify_expr(arg, ts, sn);
         new_stmt.append(&mut expr_stmt);
-        new_expr.push(Expr::Ident(expr));
+        new_expr.push(Expr::Loc(expr));
         sn = n;
       }
-      new_stmt.push(Statement::Call(name, new_expr));
+      new_stmt.push(Statement::CallLoc(sloc, new_expr));
       for i in pn..sn {
         new_stmt.push(Statement::Unlet(Symbol(i)));
       }
@@ -344,7 +408,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       for arg in args {
         let (expr, mut expr_stmt, n) = simplify_expr(arg, ts, sn);
         new_stmt.append(&mut expr_stmt);
-        new_expr.push(Expr::Ident(expr));
+        new_expr.push(Expr::Loc(expr));
         sn = n;
       }
       new_stmt.push(Statement::System(name, new_expr));
@@ -361,13 +425,16 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
 
 fn simplify_boolean_expr(ast: BooleanExpr, ts: &mut Types, sn: usize) -> (BooleanExpr, Vec<Statement>, usize) {
   match ast {
-    BooleanExpr::Ident(name) => {
+    BooleanExpr::Loc(SymLoc(name,t,offset)) => {
       if let Some(Type::Stack(_)|Type::Global(_)) = ts.get(&name) {
         let mut p = Symbol(sn);
-        let mut stmt = vec![Statement::LetTemp(p, TRW)];
-        return (BooleanExpr::Ident(p), stmt, sn+1);
+        let mut stmt = vec![
+          Statement::LetTemp(p, TRW),
+          Statement::AssignmentLoc(SLOC(p), Expr::Loc(SymLoc(name,t,offset)))
+        ];
+        return (BooleanExpr::Loc(SLOC(p)), stmt, sn+1);
       } else {
-        return (BooleanExpr::Ident(name), vec![], sn);
+        return (BooleanExpr::Loc(SymLoc(name, t, offset)), vec![], sn);
       }
     }
 
@@ -387,8 +454,8 @@ fn simplify_boolean_expr(ast: BooleanExpr, ts: &mut Types, sn: usize) -> (Boolea
 
     BooleanExpr::Not(negated) => {
       let new_condition = match *negated {
-        a @ BooleanExpr::Ident(name) => {
-          return (a, vec![], sn);
+        a @ BooleanExpr::Loc(_) => {
+          return (BooleanExpr::Not(Box::new(a)), vec![], sn);
         }
         BooleanExpr::Literal(b) => {
           BooleanExpr::Literal(!b)
@@ -436,34 +503,100 @@ fn negate_cmp_op(op: ComparisonOperator) -> ComparisonOperator {
   }
 }
 
-fn simplify_expr(ast: Expr, ts: &mut Types, sn: usize) -> (Symbol, Vec<Statement>, usize) {
-if let Expr::Ident(p) = ast {
-return (p, vec![], sn);
-} else {
-let p = Symbol(sn);
-let mut k0 = Vec::new();
-let (mut k, n) = simplify_expr_with_reg(p, ast, ts, sn+1);
-k0.push(Statement::LetTemp(p, TRW));
-k0.append(&mut k);
-return (p, k0, n);
-}
+fn simplify_expr(ast: Expr, ts: &mut Types, sn: usize) -> (SymLoc, Vec<Statement>, usize) {
+  if let Expr::Loc(s) = ast {
+    return (s, vec![], sn);
+  } else if let Expr::LValue(lv) = ast {
+    if let Some((symloc, Option::None)) = simplify_simple_lvalue(*lv.clone(), ts) {
+      return (symloc, vec![], sn);
+    } else {
+      let p = Symbol(sn);
+      let mut k0 = Vec::new();
+      let t = Type::Reg(lv.type_of(&ts.ts, &ts.st).global_type());
+      let (mut k, n) = simplify_expr_with_reg(p, Expr::LValue(lv), ts, sn+1);
+      k0.push(Statement::LetTemp(p, t));
+      k0.append(&mut k);
+      return (SymLoc(p, t.global_type(), 0), k0, n);
+    }
+  } else {
+    let p = Symbol(sn);
+    let mut k0 = Vec::new();
+    let (mut k, n) = simplify_expr_with_reg(p, ast, ts, sn+1);
+    k0.push(Statement::LetTemp(p, TRW));
+    k0.append(&mut k);
+    return (SymLoc(p, GlobalType::Word(0), 0), k0, n);
+  }
 }
 
 fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) -> (Vec<Statement>, usize) {
+  let gt = ts.get(&name).unwrap_or(&TRW).global_type();
+  simplify_expr_with_fn(Box::new(move |a| Statement::AssignmentLoc(SymLoc(name,gt,0), a)), ast, ts, sn)
+}
+
+fn simplify_expr_with_loc(loc: SymLoc, ast: Expr, ts: &mut Types, sn: usize) -> (Vec<Statement>, usize) {
+  simplify_expr_with_fn(Box::new(move |a| Statement::AssignmentLoc(loc, a)), ast, ts, sn)
+}
+
+fn simplify_expr_with_index(name: Symbol, index: SimpleIndex, ast: Expr, ts: &mut Types, sn: usize) -> (Vec<Statement>, usize) {
+  let gt = ts.get(&name).unwrap().global_type();
+  let f = Box::new(move |a| {
+    match a {
+      Expr::Loc(s) => {
+        Statement::ArrayAssignmentLoc(SymLoc(name, gt, 0), index, s)
+      }
+      _ => panic!("lowering failed")
+    }
+  });
+  simplify_expr_with_fn(f, ast, ts, sn)
+}
+
+fn simplify_expr_with_loc_and_index(loc: SymLoc, index: SimpleIndex, ast: Expr, ts: &mut Types, sn: usize) -> (Vec<Statement>, usize) {
+  let f = Box::new(move |a| {
+    match a {
+      Expr::Loc(s) => {
+        Statement::ArrayAssignmentLoc(loc, index, s)
+      }
+      _ => panic!("lowering failed")
+    }
+  });
+  simplify_expr_with_fn(f, ast, ts, sn)
+}
+
+fn simplify_expr_with_loc_reffield(loc: SymLoc, offset: i16, t: GlobalType, ast: Expr, ts: &mut Types, sn: usize) -> (Vec<Statement>, usize) {
+  let f = Box::new(move |a| {
+    match a {
+      a @ (Expr::Loc(_) | Expr::Word(_) | Expr::LocIndex(_,_)) => {
+        Statement::AssignmentRefField(loc, offset, t, a)
+      }
+      a => {
+         let s = Symbol(sn);
+         Statement::Block(vec![
+           Statement::LetTemp(s, Type::Reg(t)),
+           Statement::AssignmentLoc(SymLoc(s,t,0), a),
+           Statement::AssignmentRefField(loc, offset, t, Expr::Loc(SymLoc(s,t,0)))
+         ])
+      }
+    }
+  });
+
+  simplify_expr_with_fn(f, ast, ts, sn+1)
+}
+
+fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &mut Types, sn: usize) -> (Vec<Statement>, usize) {
   match ast {
     Expr::Binary(lhs, op, rhs) => {
       match (*lhs, *rhs) {
         (Expr::Word(ln), Expr::Word(rn)) => {
           let a = Expr::Binary(Box::new(Expr::Word(ln)), op, Box::new(Expr::Word(rn)));
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+          return (vec![f(a)], sn);
         }
 
-        (Expr::Ident(ln), Expr::Ident(rn)) => {
-          let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(rn)));
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+        (Expr::Loc(ln), Expr::Loc(rn)) => {
+          let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Loc(addtype(rn,ts))));
+          return (vec![f(a)], sn);
         }
 
-        (Expr::Ident(ln), Expr::Word(rn)) => {
+        (Expr::Loc(ln), Expr::Word(rn)) => {
           match op {
             BinaryOperator::Add => {
               let cmp = match rn {
@@ -472,14 +605,14 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
               };
               if cmp {
                 let p = Symbol(sn);
-                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-                let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+                let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Loc(SLOC(p))));
+                let b = vec![f(a)];
                 let i = TypedSymbol(TRW, p);
                 let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
                 return (x,y);
               } else {
-                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Word(rn)));
-                return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+                let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Word(rn)));
+                return (vec![f(a)], sn);
               }
             }
             BinaryOperator::Sub => {
@@ -489,14 +622,14 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
               };
               if cmp {
                 let p = Symbol(sn);
-                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-                let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+                let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Loc(SLOC(p))));
+                let b = vec![f(a)];
                 let i = TypedSymbol(TRW, p);
                 let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
                 return (x,y);
               } else {
-                let a = Expr::Binary(Box::new(Expr::Ident(ln)), BinaryOperator::Add, Box::new(Expr::Word(w)));
-                return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+                let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), BinaryOperator::Add, Box::new(Expr::Word(w)));
+                return (vec![f(a)], sn);
               }
             }
             BinaryOperator::LSh | BinaryOperator::RSh => {
@@ -506,20 +639,20 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
               };
               if cmp {
                 let p = Symbol(sn);
-                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-                let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+                let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Loc(SLOC(p))));
+                let b = vec![f(a)];
                 let i = TypedSymbol(TRW, p);
                 let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
                 return (x,y);
               } else {
-                let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Word(rn)));
-                return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+                let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Word(rn)));
+                return (vec![f(a)], sn);
               }
             }
             _ => {
               let p = Symbol(sn);
-              let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-              let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+              let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Loc(SLOC(p))));
+              let b = vec![f(a)];
               let i = TypedSymbol(TRW, p);
               let (_,x,y) = simplify_expr_let_block(i, Expr::Word(rn), b, ts, sn+1);
               return (x,y);
@@ -527,33 +660,33 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
           }
         }
         
-        (Expr::Word(ln), Expr::Ident(rn)) => {
+        (Expr::Word(ln), Expr::Loc(rn)) => {
           if op == BinaryOperator::Add {
-            let a = Expr::Binary(Box::new(Expr::Ident(rn)), op, Box::new(Expr::Word(ln)));
-            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+            let a = Expr::Binary(Box::new(Expr::Loc(addtype(rn,ts))), op, Box::new(Expr::Word(ln)));
+            return (vec![f(a)], sn);
           } else {
             let p = Symbol(sn);
-            let a = Expr::Binary(Box::new(Expr::Ident(p)), op, Box::new(Expr::Ident(rn)));
-            let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+            let a = Expr::Binary(Box::new(Expr::Loc(SLOC(p))), op, Box::new(Expr::Loc(addtype(rn,ts))));
+            let b = vec![f(a)];
             let i = TypedSymbol(TRW, p);
             let (_,x,y) = simplify_expr_let_block(i, Expr::Word(ln), b, ts, sn+1);
             return (x,y);
           }
         }
 
-        (Expr::Ident(ln), r) => {
+        (Expr::Loc(ln), r) => {
           let p = Symbol(sn);
-          let a = Expr::Binary(Box::new(Expr::Ident(ln)), op, Box::new(Expr::Ident(p)));
-          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let a = Expr::Binary(Box::new(Expr::Loc(addtype(ln,ts))), op, Box::new(Expr::Loc(SLOC(p))));
+          let b = vec![f(a)];
           let i = TypedSymbol(TRW, p);
           let (_,x,y) = simplify_expr_let_block(i, r, b, ts, sn+1);
           return (x,y);
         }
 
-        (l, Expr::Ident(rn)) => {
+        (l, Expr::Loc(rn)) => {
           let p = Symbol(sn);
-          let a = Expr::Binary(Box::new(Expr::Ident(p)), op, Box::new(Expr::Ident(rn)));
-          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let a = Expr::Binary(Box::new(Expr::Loc(SLOC(p))), op, Box::new(Expr::Loc(addtype(rn,ts))));
+          let b = vec![f(a)];
           let i = TypedSymbol(TRW, p);
           let (_,x,y) = simplify_expr_let_block(i, l, b, ts, sn+1);
           return (x,y);
@@ -562,10 +695,10 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
         (l,r) => {
           let p0 = Symbol(sn);
           let p1 = Symbol(sn+1);
-          let a = Expr::Binary(Box::new(Expr::Ident(p0)), op, Box::new(Expr::Ident(p1)));
+          let a = Expr::Binary(Box::new(Expr::Loc(SLOC(p0))), op, Box::new(Expr::Loc(SLOC(p1))));
           let i0 = TypedSymbol(TRW, p0);
           let i1 = TypedSymbol(TRW, p1);
-          let b0 = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let b0 = vec![f(a)];
           let b1 = vec![Statement::LetBlock(i0, l, b0)];
           let (_,x,y) = simplify_expr_let_block(i1, r, b1, ts, sn+2);
           return (x,y);
@@ -574,19 +707,19 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
     }
     Expr::Unary(UnaryOperator::Neg, rhs) => {
       match *rhs {
-        rhs @ Expr::Ident(_) => {
+        rhs @ Expr::Loc(_) => {
           let a = Expr::Unary(UnaryOperator::Neg, Box::new(rhs));
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+          return (vec![f(a)], sn);
         }
 
         rhs @ Expr::Word(Word::Signed(n)) => {
           if n < 2048 && n > -2047 {
             let a = Expr::Unary(UnaryOperator::Neg, Box::new(rhs));
-            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+            return (vec![f(a)], sn);
           } else {
             let p = Symbol(sn);
-            let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Ident(p)));
-            let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+            let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Loc(SLOC(p))));
+            let b = vec![f(a)];
             let i = TypedSymbol(TRW, p);
             let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
             return (x,y);
@@ -594,8 +727,8 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
         }
         rhs => {
           let p = Symbol(sn);
-          let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Ident(p)));
-          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let a = Expr::Unary(UnaryOperator::Neg, Box::new(Expr::Loc(SLOC(p))));
+          let b = vec![f(a)];
           let i = TypedSymbol(TRW, p);
           let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
           return (x,y);
@@ -604,28 +737,29 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
     }
     Expr::Unary(UnaryOperator::BNot, rhs) => {
       match *rhs {
-        rhs @ Expr::Ident(_) => {
+        rhs @ Expr::Loc(_) => {
           let a = Expr::Unary(UnaryOperator::BNot, Box::new(rhs));
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+          return (vec![f(a)], sn);
         }
 
         rhs @ Expr::Word(Word::Signed(n)) => {
           if (!n) <= 2047 && (!n) >= -2048 {
             let a = Expr::Word(Word::Signed(!n));
-            return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+            return (vec![f(a)], sn);
           } else {
             let p = Symbol(sn);
-            let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Ident(p)));
-            let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+            let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Loc(SLOC(p))));
+            let b = vec![f(a)];
             let i = TypedSymbol(TRW, p);
             let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
             return (x,y);
           }
         }
+
         rhs => {
           let p = Symbol(sn);
-          let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Ident(p)));
-          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
+          let a = Expr::Unary(UnaryOperator::BNot, Box::new(Expr::Loc(SLOC(p))));
+          let b = vec![f(a)];
           let i = TypedSymbol(TRW, p);
           let (_,x,y) = simplify_expr_let_block(i, rhs, b, ts, sn+1);
           return (x,y);
@@ -635,76 +769,112 @@ fn simplify_expr_with_reg(name: Symbol, ast: Expr, ts: &mut Types, sn: usize) ->
 
     Expr::Malloc(size) => {
       let (mut stmt, n) = simplify_body(vec![Statement::System(SystemFunction::Malloc, vec![*size])], ts, sn);
-      stmt.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
+      stmt.push(f(Expr::Ret(0)));
       return (stmt, n);
     }
 
     Expr::Call(fname, args) => {
       let (mut stmt, n) = simplify_body(vec![Statement::Call(fname, args)], ts, sn);
-      stmt.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
+      stmt.push(f(Expr::Ret(0)));
       return (stmt, n);
     }
 
     Expr::Index(expr, index) => {
-      match (*expr, *index) {
-        (Expr::Ident(p), Expr::Ident(q)) => {
-          let a = Expr::IndexSym(p, q);
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+      let symloc;
+      let sindex;
+      let mut k0;
+      let mut n;
+
+      if let Expr::LValue(elv) = *expr {
+        if let Some((s, Some(i))) = simplify_simple_lvalue(LValue::Index(elv.clone(), *index.clone()), ts) {
+          symloc = s;
+          sindex = i;
+          return (vec![f(Expr::LocIndex(symloc, sindex))], sn);
+        } else {
+          (symloc, k0, n) = simplify_expr(Expr::LValue(elv), ts, sn);
         }
-        (Expr::Ident(p), Expr::Word(w)) => {
-          let a = Expr::IndexWord(p, w);
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
-        }
-        (Expr::Ident(p), qexpr) => {
-          let q = Symbol(sn);
-          let a = Expr::IndexSym(p, q);
-          let i = TypedSymbol(TRW, q);
-          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-          let (_,x,y) = simplify_expr_let_block(i, qexpr, b, ts, sn+1);
-          return (x,y);
-        }
-        (pexpr, qexpr) => {
-          let p0 = Symbol(sn);
-          let p1 = Symbol(sn+1);
-          let a = Expr::IndexSym(p0, p1);
-          let i0 = TypedSymbol(TRW, p0);
-          let i1 = TypedSymbol(TRW, p1);
-          let b0 = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-          let b1 = vec![Statement::LetBlock(i0, pexpr, b0)];
-          let (_,x,y) = simplify_expr_let_block(i1, qexpr, b1, ts, sn+2);
-          return (x,y);
-        }
+      } else {
+        (symloc, k0, n) = simplify_expr(*expr, ts, sn);
       }
+          
+      if let Some(i) = simplify_simple_index(*index.clone(), ts) {
+        sindex = i;
+      } else {
+        let (i, mut k1, n0) = simplify_expr(*index, ts, n);
+        n = n0; 
+        sindex = SimpleIndex::Loc(i);
+        k0.append(&mut k1);
+      }
+      k0.push(f(Expr::LocIndex(symloc, sindex)));
+      return (k0, n);
     }
 
     Expr::Reference(p) => {
-      let a = Expr::RefSym(p);
-      return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+      let (sloc, mut stmt, n) = simplify_lvalue(*p, ts, sn);
+      let a = Expr::RefLoc(sloc);
+      stmt.push(f(a));
+      return (stmt, n);
     }
 
     Expr::RefIndex(p, index) => {
-      match *index {
-        Expr::Ident(q) => {
-          let a = Expr::RefIndexSym(p, q);
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+      let g = Box::new(move |a| {
+        if let Expr::LocIndex(q, i) = a {
+          f(Expr::RefLocIndex(q, i))
+        } else {
+          panic!("lowering failed")
         }
-        Expr::Word(w) => {
-          let a = Expr::RefIndexWord(p, w);
-          return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+      });
+      return simplify_expr_with_fn(g, Expr::Index(Box::new(Expr::LValue(p)), index), ts, sn);
+    }
+
+    Expr::LValue(lvalue) => {
+      match *lvalue {
+        LValue::Sym(name) => {
+          let gt = ts.get(&name).unwrap().global_type();
+          return simplify_expr_with_fn(f, Expr::Loc(SymLoc(name, gt, 0)), ts, sn);
         }
-        qexpr => {
-          let q = Symbol(sn);
-          let a = Expr::RefIndexSym(p, q);
-          let i = TypedSymbol(TRW, q);
-          let b = vec![Statement::Assignment(name, AssignmentOperator::Eq, a)];
-          let (_,x,y) = simplify_expr_let_block(i, qexpr, b, ts, sn+1);
-          return (x,y);
+        LValue::Index(ll, index) => {
+          return simplify_expr_with_fn(f, Expr::Index(Box::new(Expr::LValue(ll)), Box::new(index)), ts, sn);
+        }
+        LValue::Dot(ll, field) => {
+          let mut tsc = ts.clone();
+          let g = Box::new(move |a| {
+            match a {
+              Expr::Loc(SymLoc(p,t,offset)) => {
+                let fd = t.getfield(field, &tsc.st);
+                if t.ptr_depth() == 1 {
+                  return f(Expr::RefField(SymLoc(p,t,offset), fd.offset, fd.gtype));
+                } else {
+                  return f(Expr::Loc(SymLoc(p,fd.gtype,fd.offset+offset)));
+                }
+              }
+              Expr::LValue(lv) => {
+                if let Some((symloc, index)) = simplify_simple_lvalue(LValue::Dot(lv.clone(), field), &mut tsc) {
+                  if let Some(ix) = index {
+                    return f(Expr::LocIndex(symloc, ix));
+                  } else {
+                    return f(Expr::Loc(symloc));
+                  }
+                } else {
+                  panic!("lowering failed")
+                }
+              }
+              _ => {
+                panic!("lowering failed")
+              }
+            }
+          });
+          return simplify_expr_with_fn(g, Expr::LValue(ll), ts, sn);
         }
       }
     }
 
+    Expr::Loc(a @ SymLoc(name, GlobalType::Unknown, offset)) => {
+      return (vec![f(Expr::Loc(addtype(a,ts)))], sn);
+    }
+
     a => {
-      return (vec![Statement::Assignment(name, AssignmentOperator::Eq, a)], sn);
+      return (vec![f(a)], sn);
     }
   }
 }
@@ -729,6 +899,134 @@ fn simplify_expr_let(name: TypedSymbol, ast: Expr, ts: &mut Types, sn: usize) ->
   k0.append(&mut k);
   ts.insert(name.1, name.0);
   return (name.1, k0, n);
+}
+
+fn simplify_expr_with_lvalue(lvalue: LValue, ast: Expr, ts: &mut Types, sn: usize) -> (SymLoc, Vec<Statement>, usize) {
+  if let Some((symloc, index)) = simplify_simple_lvalue(lvalue.clone(), ts) {
+    if let Some(ix) = index {
+      let (expr_stmt, n) = simplify_expr_with_loc_and_index(symloc, ix, ast, ts, sn);
+      return (symloc, expr_stmt, n);
+    } else {
+      let (expr_stmt, n) = simplify_expr_with_loc(symloc, ast, ts, sn);
+      return (symloc, expr_stmt, n);
+    }
+  } else {
+    match lvalue {
+      LValue::Index(ll, index) => {
+        if let Some(sindex) = simplify_simple_index(index.clone(), ts) {
+          let (symloc, mut k, n) = simplify_expr(Expr::LValue(ll), ts, sn);
+          let (mut expr_stmt, n) = simplify_expr_with_loc_and_index(symloc, sindex, ast, ts, n);
+          k.append(&mut expr_stmt);
+          return (symloc, k, n);
+          
+        } else if let Some((symloc, Option::None)) = simplify_simple_lvalue(*ll.clone(), ts) {
+          let (sindex, mut k, n) = simplify_expr(index, ts, sn);
+          let (mut expr_stmt, n) = simplify_expr_with_loc_and_index(symloc, SimpleIndex::Loc(sindex), ast, ts, n);
+          k.append(&mut expr_stmt);
+          return (symloc, k, n);
+        } else {
+          let (symloc, mut p, n) = simplify_expr(Expr::LValue(ll), ts, sn);
+          let (sindex, mut q, n) = simplify_expr(index, ts, sn);
+          let (mut expr_stmt, n) = simplify_expr_with_loc_and_index(symloc, SimpleIndex::Loc(sindex), ast, ts, n);
+          p.append(&mut q);
+          p.append(&mut expr_stmt);
+          return (symloc, p, n);
+        }
+      }
+      LValue::Dot(ll, field) => {
+        let (SymLoc(name, gt, offset), mut p, n) = simplify_expr(Expr::LValue(ll), ts, sn);
+        let ff = gt.getfield(field, &ts.st);
+        if gt.ptr_depth() == 1 {
+          let symloc = SymLoc(name, gt, offset);
+          let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(symloc, ff.offset, ff.gtype, ast, ts, n);
+          p.append(&mut expr_stmt);
+          return (symloc, p, n);
+        } else {
+          let symloc = SymLoc(name, ff.gtype, offset+ff.offset);
+          let (mut expr_stmt, n) = simplify_expr_with_loc(symloc, ast, ts, n);
+          p.append(&mut expr_stmt);
+          return (symloc, p, n);
+        }
+      }
+      _ => unreachable!()
+    }
+  }
+}
+
+fn simplify_simple_index(ast: Expr, ts: &mut Types) -> Option<SimpleIndex> {
+  match ast {
+    Expr::Word(w) => {
+      let simple_index = match w {
+        Word::Unsigned(n) if n < 2048 => SimpleIndex::Immediate(n as i16),
+        Word::Signed(n) if n < 2048 && n >= -2048 => SimpleIndex::Immediate(n as i16),
+        Word::Unsigned(n) => SimpleIndex::Word(n as i32),
+        Word::Signed(n) => SimpleIndex::Word(n),
+      };
+      return Some(simple_index);
+    }
+    Expr::Loc(iloc) => {
+      return Some(SimpleIndex::Loc(iloc));
+    }
+    Expr::LValue(li) => {
+      if let Some((iloc, Option::None)) = simplify_simple_lvalue(*li, ts) {
+        return Some(SimpleIndex::Loc(iloc));
+      } else {
+        return None;
+      }
+    }
+    _ => {
+      return None;
+    }
+  }
+}
+
+fn simplify_lvalue(lvalue: LValue, ts: &mut Types, sn: usize) -> (SymLoc, Vec<Statement>, usize) {
+  if let Some((symloc, Option::None)) = simplify_simple_lvalue(lvalue.clone(), ts) {
+    return (symloc, vec![], sn);
+  } else {
+    return simplify_expr(Expr::LValue(Box::new(lvalue)), ts, sn);
+  }
+}
+
+fn simplify_simple_lvalue(lvalue: LValue, ts: &mut Types) -> Option<(SymLoc, Option<SimpleIndex>)> {
+  match lvalue {
+    lv @ LValue::Sym(name) => {
+      if let Some(ty) = ts.get(&name) {
+        let gt = ty.global_type();
+        return Some((SymLoc(name, gt, 0), None)); 
+      } else {
+        return Some((SymLoc(name, GlobalType::Word(0), 0), None)); 
+      }
+    }
+    LValue::Index(ll, index) => {
+      if let Some((symloc, Option::None)) = simplify_simple_lvalue(*ll, ts) {
+        if let Some(sindex) = simplify_simple_index(index, ts) {
+          return Some((symloc, Some(sindex)));
+        } else {
+          return None;
+        }
+      } else {
+        return None;
+      }
+    }
+    LValue::Dot(ll, field) => {
+      if let Some((SymLoc(name, t, offset), Option::None)) = simplify_simple_lvalue(*ll, ts) {
+        match t {
+          GlobalType::Struct(stname,0) => {
+            let sdef = ts.st.get(&stname).unwrap();
+            let fdef = sdef.fields.get(&field).unwrap();
+            return Some((SymLoc(name, fdef.gtype, offset+fdef.offset), None));
+          }
+          GlobalType::Struct(stname,1) => {
+            return None;
+          }
+          _ => panic!("type has no fields")
+        }
+      } else {
+        return None;
+      }
+    }
+  }
 }
 
 

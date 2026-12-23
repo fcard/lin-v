@@ -55,7 +55,7 @@ pub enum Instruction {
   ECall,
   JAL(Register, Symbol),
   JALR(Register, Register, i16),
-  LA(Register, Symbol),
+  LA(Register, Symbol, i16),
   LUI(Register, u32),
   LB(Register, Register, i16),
   LH(Register, Register, i16),
@@ -100,6 +100,8 @@ impl Instruction {
       GlobalType::Word(n) => Instruction::LW(rs1, rs2, imm),
       GlobalType::Byte(n) => Instruction::LB(rs1, rs2, imm),
       GlobalType::String(n) => Instruction::LB(rs1, rs2, imm),
+      GlobalType::Struct(name,n) => panic!("lowering failed"),
+      GlobalType::Unknown => panic!("lowering failed"),
     }
   }
 
@@ -108,6 +110,8 @@ impl Instruction {
       GlobalType::Word(n) => Instruction::LW(rs1, rs2, 4*imm),
       GlobalType::Byte(n) => Instruction::LB(rs1, rs2, imm),
       GlobalType::String(n) => Instruction::LB(rs1, rs2, imm),
+      GlobalType::Struct(name,n) => panic!("lowering failed"),
+      GlobalType::Unknown => panic!("lowering failed"),
     }
   }
 
@@ -118,6 +122,8 @@ impl Instruction {
       GlobalType::Byte(n) => Instruction::SW(rs1, rs2, imm),
       GlobalType::String(0) => Instruction::SB(rs1, rs2, imm),
       GlobalType::String(n) => Instruction::SW(rs1, rs2, imm),
+      GlobalType::Struct(name,n) => panic!("lowering failed"),
+      GlobalType::Unknown => panic!("lowering failed"),
     }
   }
 
@@ -128,6 +134,9 @@ impl Instruction {
       GlobalType::Byte(n) => Instruction::SW(rs1, rs2, imm),
       GlobalType::String(0) => Instruction::SB(rs1, rs2, 4*imm),
       GlobalType::String(n) => Instruction::SB(rs1, rs2, imm),
+      GlobalType::Struct(name,0) => panic!("lowering failed"),
+      GlobalType::Struct(name,n) => Instruction::SW(rs1, rs2, imm),
+      GlobalType::Unknown => panic!("lowering failed"),
     }
   }
 
@@ -136,6 +145,9 @@ impl Instruction {
       GlobalType::Word(n) => Instruction::SLLI(rd, rs, 2),
       GlobalType::Byte(n) => Instruction::AddI(rd, rs, 0),
       GlobalType::String(n) => Instruction::AddI(rd, rs, 0),
+      GlobalType::Struct(name,0) => panic!("lowering failed"),
+      GlobalType::Struct(name,n) => Instruction::SLLI(rd, rs, 2),
+      GlobalType::Unknown => panic!("lowering failed"),
     }
   }
 
@@ -144,6 +156,8 @@ impl Instruction {
       GlobalType::Word(n) => Instruction::AddI(rd, Register::Zero, 4*imm),
       GlobalType::Byte(n) => Instruction::AddI(rd, Register::Zero, imm),
       GlobalType::String(n) => Instruction::AddI(rd, Register::Zero, imm),
+      GlobalType::Struct(name,n) => panic!("lowering failed"),
+      GlobalType::Unknown => panic!("lowering failed"),
     }
   }
 
@@ -152,6 +166,8 @@ impl Instruction {
       GlobalType::Word(n) => Instruction::AddI(rd, rs, 4*imm),
       GlobalType::Byte(n) => Instruction::AddI(rd, rs, imm),
       GlobalType::String(n) => Instruction::AddI(rd, rs, imm),
+      GlobalType::Struct(name,n) => panic!("lowering failed"),
+      GlobalType::Unknown => panic!("lowering failed"),
     }
   }
 }

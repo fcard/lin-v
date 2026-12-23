@@ -1,0 +1,42 @@
+struct Point
+  word x
+  word y
+end
+
+struct Line
+  Point a
+  Point b
+end
+
+function main
+  let st:Point p = 0
+  p.x = 10
+  p.y = 20
+  @println(p.x)
+  @println(p.y)
+
+  let st:Line ln = 0
+  ln.a.x = 1
+  ln.a.y = 2
+  ln.b.x = 3
+  ln.b.y = 4
+
+  @println(ln.a.x)
+  @println(ln.a.y)
+  @println(ln.b.x)
+  @println(ln.b.y)
+
+  modify_point(&p)
+  modify_point(&ln.a)
+
+  
+  @println(p.x)
+  @println(p.y)
+  @println(ln.a.x)
+  @println(ln.a.y)
+end
+
+function modify_point(&Point p)
+  p.x *= 2
+  p.y *= 2
+end

@@ -5,6 +5,7 @@ pub struct Top {
   pub text: Vec<Function>,
   pub data: Vec<GlobalDef>,
   pub consts: Vec<ConstDef>,
+  pub structs: HashMap<Symbol, StructDef>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -22,6 +23,20 @@ pub struct GlobalDef {
   pub name: Symbol,
   pub gtype: GlobalType,
   pub value: GlobalValue
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct Field {
+  pub gtype: GlobalType,
+  pub offset: i16,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct StructDef {
+  pub name: Symbol,
+  pub fields: HashMap<Symbol, Field>,
+  pub field_order: Vec<Symbol>,
+  pub size: usize,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -49,7 +64,9 @@ pub enum EvaluatedConstValue {
 pub enum GlobalType {
   Word(usize),
   Byte(usize),
-  String(usize)
+  String(usize),
+  Struct(Symbol,usize),
+  Unknown,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -58,6 +75,24 @@ pub enum GlobalValue {
   Byte(Vec<Byte>),
   String(String)
 }
+
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum LValue {
+  Sym(Symbol),
+  Index(Box<LValue>, Expr),
+  Dot(Box<LValue>, Symbol),
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum SimpleIndex {
+  Immediate(i16),
+  Word(i32),
+  Loc(SymLoc)
+}
+
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub struct SymLoc(pub Symbol, pub GlobalType, pub i16);
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Statement {
@@ -72,17 +107,21 @@ pub enum Statement {
   LetTemp(Symbol, Type),
   LetTempArray(Symbol, Type, u32),
   Unlet(Symbol),
-  Assignment(Symbol, AssignmentOperator, Expr),
-  ArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),
-  ArrayToArraySubAssignment(Symbol, u32, Expr),
-  ArrayToArraySubAssignmentSym(Symbol, u32, Symbol),
-  ArrayAssignmentSym(Symbol, Symbol, Symbol),
-  ArrayAssignmentWord(Symbol, Word, Symbol),
-  DerefArrayAssignment(Symbol, Expr, AssignmentOperator, Expr),
+  Assignment(LValue, AssignmentOperator, Expr),
+  AssignmentLoc(SymLoc, Expr),
+  AssignmentRefField(SymLoc, i16, GlobalType, Expr),
+  ArrayAssignment(LValue, Expr, AssignmentOperator, Expr),
+  ArrayAssignmentLoc(SymLoc, SimpleIndex, SymLoc),
+  ArrayToArraySubAssignment(SymLoc, u32, Expr),
+  ArrayToArraySubAssignmentLoc(SymLoc, u32, SymLoc),
+  ArrayAssignmentSym(SymLoc, Symbol, Symbol),
+  ArrayAssignmentWord(SymLoc, Word, Symbol),
+  DerefArrayAssignment(LValue, Expr, AssignmentOperator, Expr),
   Goto(Symbol),
   Label(Symbol),
   Return(Vec<Expr>),
-  Call(Symbol, Vec<Expr>),
+  Call(Box<LValue>, Vec<Expr>),
+  CallLoc(SymLoc, Vec<Expr>),
   System(SystemFunction, Vec<Expr>),
   Block(Vec<Statement>),
 }
@@ -115,21 +154,21 @@ pub enum Expr {
   Binary(Box<Expr>, BinaryOperator, Box<Expr>),
   Unary(UnaryOperator, Box<Expr>),
   Boolean(BooleanExpr),
-  Ident(Symbol),
+  LValue(Box<LValue>),
   Array(Vec<Expr>),
   Word(Word),
   Byte(Byte),
   Malloc(Box<Expr>),
-  Call(Symbol, Vec<Expr>),
+  Call(Box<LValue>, Vec<Expr>),
   Index(Box<Expr>, Box<Expr>),
-  IndexSym(Symbol, Symbol),
-  IndexWord(Symbol, Word),
+  Loc(SymLoc),
+  LocIndex(SymLoc, SimpleIndex),
   Ret(usize),
-  Reference(Symbol),
-  RefIndex(Symbol, Box<Expr>),
-  RefIndexSym(Symbol, Symbol),
-  RefIndexWord(Symbol, Word),
-  RefSym(Symbol),
+  Reference(Box<LValue>),
+  RefIndex(Box<LValue>, Box<Expr>),
+  RefLocIndex(SymLoc, SimpleIndex),
+  RefLoc(SymLoc),
+  RefField(SymLoc, i16, GlobalType),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -143,6 +182,7 @@ pub enum BinaryOperator {
   RSh,
   Or,
   And,
+  Dot,
   Cmp(ComparisonOperator),
   Chain(BooleanChainOperator),
 }
@@ -157,9 +197,9 @@ pub enum UnaryOperator {
 #[derive(Clone, Debug, PartialEq)]
 pub enum BooleanExpr {
   Literal(bool),
-  Ident(Symbol),
+  Loc(SymLoc),
   Comparison(Box<Expr>, ComparisonOperator, Box<Expr>),
-  ComparisonSym(Symbol, ComparisonOperator, Symbol),
+  ComparisonSym(SymLoc, ComparisonOperator, SymLoc),
   Chain(Box<BooleanExpr>, BooleanChainOperator, Box<BooleanExpr>),
   Not(Box<BooleanExpr>)
 }
@@ -212,6 +252,8 @@ impl GlobalType {
       GlobalType::Word(n) => n,
       GlobalType::Byte(n) => n,
       GlobalType::String(n) => n + 1,
+      GlobalType::Struct(_,n) => n,
+      GlobalType::Unknown => panic!("unknown type"),
     }
   }
 
@@ -220,6 +262,8 @@ impl GlobalType {
       GlobalType::Word(_) => false,
       GlobalType::Byte(n) => n == 0,
       GlobalType::String(n) => false,
+      GlobalType::Struct(_,_) => false,
+      GlobalType::Unknown => panic!("unknown type"),
     }
   }
 
@@ -228,6 +272,61 @@ impl GlobalType {
       GlobalType::Word(_) => false,
       GlobalType::Byte(n) => n == 1,
       GlobalType::String(n) => n == 0,
+      GlobalType::Struct(_,_) => false,
+      GlobalType::Unknown => panic!("unknown type"),
+    }
+  }
+
+  pub fn size(self, st: &HashMap<Symbol, StructDef>) -> usize {
+    match self {
+      GlobalType::Word(_) => 4,
+      GlobalType::Byte(0) => 1,
+      GlobalType::Byte(_) => 4,
+      GlobalType::String(_) => 4,
+      GlobalType::Struct(name,_) => st.get(&name).unwrap().size,
+      GlobalType::Unknown => panic!("unknown type"),
+    }
+  }
+
+  pub fn deref(self) -> GlobalType {
+    match self {
+      GlobalType::Word(0) => panic!("cannot deref word"),
+      GlobalType::Byte(0) => panic!("cannot deref byte"),
+      GlobalType::String(0) => todo!(),
+      GlobalType::Struct(name,0) => panic!("cannot deref struct"),
+      GlobalType::Word(n) => GlobalType::Word(n-1),
+      GlobalType::Byte(n) => GlobalType::Byte(n-1),
+      GlobalType::String(n) => GlobalType::String(n-1),
+      GlobalType::Struct(name,n) => GlobalType::Struct(name,n-1),
+      GlobalType::Unknown => panic!("unknown type"),
+    }
+  }
+
+  pub fn sref(self) -> GlobalType {
+    match self {
+      GlobalType::Word(n) => GlobalType::Word(n+1),
+      GlobalType::Byte(n) => GlobalType::Byte(n+1),
+      GlobalType::String(n) => GlobalType::String(n+1),
+      GlobalType::Struct(name,n) => GlobalType::Struct(name,n+1),
+      GlobalType::Unknown => panic!("unknown type"),
+    }
+  }
+
+  pub fn getfield(self, field: Symbol, st: &HashMap<Symbol, StructDef>) -> &Field {
+    match self {
+      GlobalType::Word(0) => panic!("word has no fields"),
+      GlobalType::Byte(0) => panic!("byte has no fields"),
+      GlobalType::String(0) => panic!("string has no fields"),
+      GlobalType::Struct(stname,0) => {
+        let sdef = st.get(&stname).unwrap();
+        return sdef.fields.get(&field).unwrap();
+      }
+      GlobalType::Struct(stname,1) => {
+        let sdef = st.get(&stname).unwrap();
+        return sdef.fields.get(&field).unwrap();
+      }
+      GlobalType::Unknown => panic!("unknown type"),
+      _ => panic!("pointer has no fields")
     }
   }
 }
@@ -242,8 +341,31 @@ impl Type {
     }
   }
 
+  pub fn deref(self) -> Type {
+    match self {
+      Type::Reg(gt) => Type::Reg(gt.deref()),
+      Type::Stack(gt) => Type::Stack(gt.deref()),
+      Type::Global(gt) => Type::Global(gt.deref()),
+      Type::Const(gt) => Type::Const(gt.deref()),
+    }
+  }
+
+  pub fn sref(self) -> Type {
+    match self {
+      Type::Reg(gt) => Type::Reg(gt.sref()),
+      Type::Stack(gt) => Type::Stack(gt.sref()),
+      Type::Global(gt) => Type::Global(gt.sref()),
+      Type::Const(gt) => Type::Const(gt.sref()),
+    }
+  }
+
+
   fn ptr_depth(self) -> usize {
     self.global_type().ptr_depth()
+  }
+
+  pub fn size(self, st: &HashMap<Symbol, StructDef>) -> usize {
+    self.global_type().size(st)
   }
 }
 
@@ -257,3 +379,70 @@ impl ConstValue {
   }
 }
 
+impl LValue {
+  pub fn sym(self) -> Symbol {
+    match self {
+      LValue::Sym(name) => {
+        return name;
+      }
+
+      LValue::Index(name, index) => {
+        return name.sym();
+      }
+
+      LValue::Dot(name, field) => {
+        return name.sym();
+      }
+    }
+  }
+
+  pub fn type_of(&self, ts: &HashMap<Symbol, Type>, st: &HashMap<Symbol, StructDef>) -> Type {
+    match self {
+      LValue::Sym(name) => {
+        return *ts.get(name).unwrap_or(&Type::Reg(GlobalType::Word(0)));
+      }
+
+      LValue::Index(ll, index) => {
+        return ll.type_of(ts,st).deref();
+      }
+
+      LValue::Dot(ll, field) => {
+        let t = ll.type_of(ts,st);
+        let flgt = t.global_type().getfield(*field, st).gtype;
+        match t {
+          Type::Reg(_) => Type::Reg(flgt),
+          Type::Stack(_) => Type::Stack(flgt),
+          Type::Global(_) => Type::Global(flgt),
+          Type::Const(_) => Type::Const(flgt),
+        }
+      }
+    }
+  }
+
+  pub fn into_symloc(self, ts: &HashMap<Symbol, Type>, st: &HashMap<Symbol, StructDef>) -> SymLoc {
+    match self { 
+      LValue::Sym(name) => {
+        SymLoc(name, ts.get(&name).unwrap().global_type(), 0)
+      }
+
+      LValue::Index(name, index) => {
+        panic!("lowering failed")
+      }
+
+      LValue::Dot(lvalue, field) => {
+        let SymLoc(name, _, offset) = lvalue.into_symloc(ts, st);
+        match ts.get(&name).unwrap().global_type() {
+          GlobalType::Word(0) => panic!("word has no fields"),
+          GlobalType::Byte(0) => panic!("byte has no fields"),
+          GlobalType::String(0) => panic!("string has no fields"),
+          GlobalType::Struct(stname,0) => {
+            let sdef = st.get(&stname).unwrap();
+            let fdef = sdef.fields.get(&field).unwrap();
+            return SymLoc(name, fdef.gtype, fdef.offset+offset);
+          }
+          _ => panic!("pointer has no fields")
+        };
+      }
+    }
+  }
+}

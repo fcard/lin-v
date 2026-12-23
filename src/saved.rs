@@ -1,6 +1,10 @@
 use crate::ast::*;
 use std::collections::HashMap;
 
+fn ELOC(p: Symbol) -> Expr {
+  Expr::Loc(SymLoc(p, GlobalType::Word(0), 0))
+}
+
 struct SavedInfo {
   saved: bool,
   depth: usize,
@@ -13,7 +17,8 @@ struct SavedMap {
   args: Vec<Symbol>,
   saved: HashMap<Symbol,bool>,
   stack_vals: HashMap<Symbol, usize>,
-  stack_last: usize
+  stack_last: usize,
+  structs: HashMap<Symbol, StructDef>,
 }
 
 pub fn find_saved(ast: &mut Top) {
@@ -23,7 +28,8 @@ pub fn find_saved(ast: &mut Top) {
       args: Vec::new(),
       saved: HashMap::new(),
       stack_vals: HashMap::new(),
-      stack_last: 0
+      stack_last: 0,
+      structs: ast.structs.clone(),
     };
     find_saved_in_function(function, &mut saved);
     function.saved = saved.saved;
@@ -43,6 +49,31 @@ fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
 fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
+      Statement::LetTemp(p, Type::Stack(GlobalType::Struct(name,_))) => {
+        let n;
+        let z = saved.structs.get(&name).unwrap().size;
+        if saved.stack_last % 4 == 0 {
+          n = saved.stack_last;
+        } else {
+          n = saved.stack_last + (4 - (saved.stack_last % 4));
+        }
+        saved.stack_vals.insert(*p, n);
+        saved.stack_last = n + z;
+      }
+
+      Statement::LetTempArray(p, Type::Stack(GlobalType::Struct(name,_)), size) => {
+        let n;
+        let s = *size as usize;
+        let z = saved.structs.get(&name).unwrap().size;
+        if saved.stack_last % 4 == 0 {
+          n = saved.stack_last;
+        } else {
+          n = saved.stack_last + (4 - (saved.stack_last % 4));
+        }
+        saved.stack_vals.insert(*p, n);
+        saved.stack_last = n + 4 + z*s;
+      }
+
       Statement::LetTempArray(p, Type::Stack(GlobalType::Word(_)), size) => {
         let n;
         let s = *size as usize;
@@ -51,8 +82,6 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         } else {
           n = saved.stack_last + (4 - (saved.stack_last % 4));
         }
-        saved.stack_vals.insert(*p, n);
-        saved.stack_last = n + 4 + 4*s;
       }
 
       Statement::LetTempArray(p, Type::Stack(GlobalType::Byte(d)), size) => {
@@ -121,7 +150,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         find_saved_in_body(&body, saved, depth+1);
         find_saved_in_body(&elsc, saved, depth+1);
       }
-      Statement::Call(name, params) => {
+      Statement::CallLoc(name, params) => {
         for param in params {
           find_saved_in_param(param, saved);
         }
@@ -152,21 +181,21 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
           }
         }
       }
-      Statement::Assignment(name, op, value) => {
+      Statement::AssignmentLoc(SymLoc(name,_,_), value) => {
         if let Some(si) = saved.map.get_mut(&name) {
           let mut sip = si.last_mut().unwrap();
           sip.marked = false;
         }
         find_saved_in_expr(value, saved);
       }
-      Statement::ArrayAssignmentSym(name, index, value) => {
-        find_saved_in_expr(&Expr::Ident(*name), saved);
-        find_saved_in_expr(&Expr::Ident(*index), saved);
-        find_saved_in_expr(&Expr::Ident(*value), saved);
+      Statement::ArrayAssignmentLoc(SymLoc(name,_,_), SimpleIndex::Loc(SymLoc(index,_,_)), SymLoc(value,_,_)) => {
+        find_saved_in_expr(&ELOC(*name), saved);
+        find_saved_in_expr(&ELOC(*index), saved);
+        find_saved_in_expr(&ELOC(*value), saved);
       }
-      Statement::ArrayAssignmentWord(name, index, value) => {
-        find_saved_in_expr(&Expr::Ident(*name), saved);
-        find_saved_in_expr(&Expr::Ident(*value), saved);
+      Statement::ArrayAssignmentLoc(SymLoc(name,_,_), _, SymLoc(value,_,_)) => {
+        find_saved_in_expr(&ELOC(*name), saved);
+        find_saved_in_expr(&ELOC(*value), saved);
       }
       Statement::Return(values) => {
         for value in values {
@@ -180,8 +209,8 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
 
 fn find_saved_in_boolean_expr(b: &BooleanExpr, saved: &mut SavedMap) {
   match b {
-    BooleanExpr::Ident(p) => {
-      find_saved_in_expr(&Expr::Ident(*p), saved);
+    BooleanExpr::Loc(SymLoc(p,_,_)) => {
+      find_saved_in_expr(&ELOC(*p), saved);
     }
 
     BooleanExpr::Comparison(lhs, op, rhs) => {
@@ -190,8 +219,8 @@ fn find_saved_in_boolean_expr(b: &BooleanExpr, saved: &mut SavedMap) {
     }
 
     BooleanExpr::ComparisonSym(lhs, op, rhs) => {
-      find_saved_in_expr(&Expr::Ident(*lhs), saved);
-      find_saved_in_expr(&Expr::Ident(*rhs), saved);
+      find_saved_in_expr(&Expr::Loc(*lhs), saved);
+      find_saved_in_expr(&Expr::Loc(*rhs), saved);
     }
 
     BooleanExpr::Not(b) => {
@@ -204,7 +233,7 @@ fn find_saved_in_boolean_expr(b: &BooleanExpr, saved: &mut SavedMap) {
 
 fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
   match expr {
-    Expr::Ident(p) => {
+    Expr::Loc(SymLoc(p,_,_)) => {
       if let Some(si) = saved.map.get_mut(&p) {
         let mut sip = si.last_mut().unwrap();
         if sip.marked {
@@ -226,7 +255,7 @@ fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
 
 fn find_saved_in_param(expr: &Expr, saved: &mut SavedMap) {
   match expr {
-    Expr::Ident(p) => {
+    Expr::Loc(SymLoc(p,_,_)) => {
       if let Some(si) = saved.map.get_mut(&p) {
         let mut sip = si.last_mut().unwrap();
         if sip.marked || sip.param {

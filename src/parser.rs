@@ -30,7 +30,7 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   let mut symbol_map = HashMap::new();
   let mut define_map = HashMap::new();
   let mut parse_state = ParseState { symbol_map, define_map, current_path: cpath };
-  let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new() };
+  let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new() };
   parse_file(src, &mut top, &mut parse_state);
   return Ok((top, parse_state.symbol_map));
 }
@@ -58,7 +58,6 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
             let cpath = ps.current_path.clone();
             let path = PathBuf::from(build_ast_from_string(directive.into_inner()));
             ps.current_path = Path::join(&cpath, &path);
-            println!("mufa: {:?}", Path::join(&cpath, &path));
             let contents = read_to_string(Path::join(&cpath, path)).unwrap();
             parse_file(&contents, top, ps);
             ps.current_path = cpath;
@@ -73,6 +72,30 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
             unreachable!();
           } 
         }
+      }
+
+      Rule::StructDefinition => {
+        let mut xs = pair.into_inner();
+        let name = get_next_symbol!(xs);
+        let mut fields = HashMap::new();
+        let mut field_order = Vec::new();
+        while !xs.is_empty() {
+          let type_pair = xs.next().unwrap();
+          let type_str = type_pair.as_str();
+          let without_ref = type_str.strip_prefix("&").unwrap_or(type_str);
+          let refcount = type_str.len() - without_ref.len();
+          let gtype = match without_ref {
+            "word" => GlobalType::Word(refcount),
+            "byte" => GlobalType::Byte(refcount),
+            "string" => GlobalType::String(refcount),
+            typ => GlobalType::Struct(get_symbol(String::from(typ), ps), refcount),
+          };
+          let fname = get_next_symbol!(xs);
+          fields.insert(fname, Field { gtype, offset: 0 });
+          field_order.push(fname);
+        }
+        top.structs.insert(name,
+          StructDef { name, fields, field_order, size: 0 });
       }
 
       Rule::GlobalDefinition => {
@@ -161,7 +184,10 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
                     "w" | "word" => GlobalType::Word(refcount),
                     "b" | "byte" => GlobalType::Byte(refcount),
                     "s" | "string" => GlobalType::String(refcount),
-                    _ => unreachable!(),
+                    st => {
+                      let stname = get_symbol(String::from(st), ps);
+                      GlobalType::Struct(stname, refcount)
+                    }
                   };
                   args.push(TypedSymbol(Type::Reg(reftype), get_symbol!(npairs.next().unwrap())));
                 }
@@ -325,17 +351,8 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
       if rule == Rule::DerefAssignment {
         stmt = stmt.next().unwrap().into_inner();
       }
-      let name = get_next_symbol!(stmt);
-      let ex_pair;
-      let next_pair = stmt.next().unwrap(); 
-      let assigntype;
-      if next_pair.as_rule() == Rule::Expr {
-        assigntype = stmt.next().unwrap(); 
-        ex_pair = Some(next_pair);
-      } else {
-        ex_pair = None;
-        assigntype = next_pair;
-      }
+      let mut lvalue = build_ast_from_lvalue(stmt.next().unwrap().into_inner(), ps);
+      let assigntype = stmt.next().unwrap();
       if assigntype.as_rule() == Rule::SingleAssignment {
         stmt = assigntype.into_inner();
         let op_pair = stmt.next().unwrap(); 
@@ -352,38 +369,34 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
           _ => unreachable!()
         };
         let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
-        if let Some(index_pair) = ex_pair {
-          let index = build_ast_from_expr(index_pair.into_inner(), ps);
+        if let LValue::Index(name, index) = lvalue {
           if rule == Rule::DerefAssignment {
-            return Statement::DerefArrayAssignment(name, index, op, value);
+            return Statement::DerefArrayAssignment(*name, index, op, value);
           } else {
-            return Statement::ArrayAssignment(name, index, op, value);
+            return Statement::ArrayAssignment(*name, index, op, value);
           }
         } else {
           if rule == Rule::DerefAssignment {
-            return Statement::ArrayAssignment(name, Expr::Word(Word::Unsigned(0)), op, value);
+            return Statement::ArrayAssignment(lvalue, Expr::Word(Word::Unsigned(0)), op, value);
           } else {
-            return Statement::Assignment(name, op, value);
+            return Statement::Assignment(lvalue, op, value);
           }
         }
       } else {
         let mut assigns = Vec::new();
-        if let Some(index_pair) = ex_pair {
-          let index = build_ast_from_expr(index_pair.into_inner(), ps);
-          assigns.push(Statement::ArrayAssignment(name, index, AssignmentOperator::Eq, Expr::Ret(0)));
+        if let LValue::Index(name, index) = lvalue {
+          assigns.push(Statement::ArrayAssignment(*name, index, AssignmentOperator::Eq, Expr::Ret(0)));
         } else {
-          assigns.push(Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(0)));
+          assigns.push(Statement::Assignment(lvalue, AssignmentOperator::Eq, Expr::Ret(0)));
         }
         let mut r = 1;
         stmt = assigntype.into_inner();
         let mut next_pair = stmt.next().unwrap(); 
         while !stmt.is_empty() {
-          let n = get_symbol(String::from(next_pair.as_str()), ps);
+          let n = build_ast_from_lvalue(next_pair.into_inner(), ps);
           next_pair = stmt.next().unwrap(); 
-          if next_pair.as_rule() == Rule::Expr {
-            let index = build_ast_from_expr(next_pair.into_inner(), ps);
-            next_pair = stmt.next().unwrap(); 
-            assigns.push(Statement::ArrayAssignment(n, index, AssignmentOperator::Eq, Expr::Ret(r)));
+          if let LValue::Index(name, index) = n {
+            assigns.push(Statement::ArrayAssignment(*name, index, AssignmentOperator::Eq, Expr::Ret(r)));
           } else {
             assigns.push(Statement::Assignment(n, AssignmentOperator::Eq, Expr::Ret(r)));
           }
@@ -418,12 +431,12 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
 
     Rule::FunctionCall => {
       let mut stmt = npair.into_inner();
-      let name = get_next_symbol!(stmt);
+      let name = build_ast_from_lvalue(stmt.next().unwrap().into_inner(), ps);
       let mut args = Vec::new();
       while let Some(arg) = stmt.next() {
         args.push(build_ast_from_expr(arg.into_inner(), ps));
       }
-      return Statement::Call(name, args);
+      return Statement::Call(Box::new(name), args);
     }
 
     Rule::SystemCall => {
@@ -452,22 +465,25 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
     Rule::Expr => {
       return build_ast_from_expr(expair.into_inner(), ps);
     }
-    Rule::Identifier => {
-      let name = get_symbol(expair.as_str().to_string(), ps);
-      if let Some(ex) = ps.define_map.get(&name.0) {
+    Rule::LValue => {
+      let name = build_ast_from_lvalue(expair.into_inner(), ps);
+      if let Some(ex) = ps.define_map.get(&name.clone().sym().0) {
         return ex.clone();
+      } else if let LValue::Sym(sym) = name {
+        return Expr::Loc(SymLoc(sym, GlobalType::Unknown, 0));
+      } else if let LValue::Index(ll,index) = name {
+        return Expr::Index(Box::new(Expr::LValue(ll)), Box::new(index));
       } else {
-        return Expr::Ident(name);
+        return Expr::LValue(Box::new(name));
       }
     }
     Rule::RefExpr => {
       let mut refr = expair.into_inner();
-      let name = get_symbol(refr.next().unwrap().as_str().to_string(), ps);
-      if !refr.is_empty() {
-        let index = build_ast_from_expr(refr.next().unwrap().into_inner(), ps);
-        return Expr::RefIndex(name, Box::new(index));
+      let name = build_ast_from_lvalue(refr.next().unwrap().into_inner(), ps);
+      if let LValue::Index(ll, index) = name {
+        return Expr::RefIndex(ll, Box::new(index));
       } else {
-        return Expr::Reference(name);
+        return Expr::Reference(Box::new(name));
       }
     }
     Rule::StartsWithTerm => {
@@ -489,6 +505,7 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
             ">>" => BinaryOperator::RSh,
             "|" => BinaryOperator::Or,
             "&" => BinaryOperator::And,
+            "." => BinaryOperator::Dot,
             "==" => BinaryOperator::Cmp(ComparisonOperator::Eq),
             "!=" => BinaryOperator::Cmp(ComparisonOperator::NEq),
             "<" => BinaryOperator::Cmp(ComparisonOperator::Lt),
@@ -531,13 +548,12 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
     }
     Rule::Deref => {
       let mut refr = expair.into_inner();
-      let name = get_symbol(refr.next().unwrap().as_str().to_string(), ps);
-      if !refr.is_empty() {
-        let index = build_ast_from_expr(refr.next().unwrap().into_inner(), ps);
-        let a = Expr::Index(Box::new(Expr::Ident(name)), Box::new(index));
+      let name = build_ast_from_lvalue(refr.next().unwrap().into_inner(), ps);
+      if let LValue::Index(ll, index) = name {
+        let a = Expr::Index(Box::new(Expr::LValue(ll)), Box::new(index));
         return Expr::Index(Box::new(a), Box::new(Expr::Word(Word::Unsigned(0))));
       } else {
-        return Expr::Index(Box::new(Expr::Ident(name)), Box::new(Expr::Word(Word::Unsigned(0))));
+        return Expr::Index(Box::new(Expr::LValue(Box::new(name))), Box::new(Expr::Word(Word::Unsigned(0))));
       }
     }
     Rule::ArrayExpr => {
@@ -561,18 +577,18 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
   match expair.as_rule() {
     Rule::IdentifierOrFunctionCall => {
       let mut func = expair.into_inner();
-      let name = get_symbol(func.next().unwrap().as_str().to_string(), ps);
+      let name = build_ast_from_lvalue(func.next().unwrap().into_inner(), ps);
       let mut args = Vec::new();
       if let Some(mut fargs) = func.next().and_then(|x| Some(x.into_inner())) {
         while let Some(arg) = fargs.next() {
           args.push(build_ast_from_expr(arg.into_inner(), ps));
         }
-        return Expr::Call(name, args);
+        return Expr::Call(Box::new(name), args);
       } else {
-        if let Some(ex) = ps.define_map.get(&name.0) {
+        if let Some(ex) = ps.define_map.get(&name.clone().sym().0) {
           return ex.clone();
         } else {
-          return Expr::Ident(name);
+          return Expr::LValue(Box::new(name));
         }
       }
     }
@@ -602,44 +618,57 @@ fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Ty
 
   let typ;
   if ntyp.is_empty() {
-    typ = Type::Reg(GlobalType::Word(0));
+    typ = Type::Stack(GlobalType::Word(0));
   } else {
-    let w = ntyp.next().unwrap();
-    let r;
+    let a = ntyp.next().unwrap();
+    if a.as_rule() == Rule::TypeBase {
+      ntyp = a.into_inner();
+      if ntyp.is_empty() {
+        typ = Type::Stack(GlobalType::Word(0));
+      } else {
+        let w = ntyp.next().unwrap();
+        let r;
 
-    let alloctype;
-    let allowptr;
-    if w.as_rule() == Rule::TypeAlloc {
-      alloctype = match w.as_str() {
-        "reg" => |gt| Type::Reg(gt),
-        "stw" => |gt| Type::Stack(gt),
-        "stb" => |gt| Type::Stack(GlobalType::Byte(0)),
-        _ => unreachable!()
-      };
-      allowptr = w.as_str() != "stb";
-      r = ntyp.next();
-    } else {
-      alloctype = |gt| Type::Stack(gt);
-      allowptr = true;
-      r = Some(w);
-    }
+        let alloctype;
+        let allowptr;
+        if w.as_rule() == Rule::TypeAlloc {
+          alloctype = match w.as_str() {
+            "reg" => |gt| Type::Reg(gt),
+            "stw" => |gt| Type::Stack(gt),
+            "stb" => |gt| Type::Stack(GlobalType::Byte(0)),
+            _ => unreachable!()
+          };
+          allowptr = w.as_str() != "stb";
+          r = ntyp.next();
+        } else {
+          alloctype = |gt| Type::Stack(gt);
+          allowptr = true;
+          r = Some(w);
+        }
 
-    let reftype;
-    if allowptr && let Some(rf) = r {
-      let mut rfi = rf.into_inner();
-      let refcount = rfi.next().unwrap().as_str().len();
-      reftype = match rfi.next().unwrap().as_str() {
-        "word" | "w" => GlobalType::Word(refcount),
-        "byte" | "b" => GlobalType::Byte(refcount),
-        "str"  | "s" => GlobalType::String(refcount),
-        _ => unreachable!()
-      };
+        let reftype;
+        if allowptr && let Some(rf) = r {
+          let mut rfi = rf.into_inner();
+          let refcount = rfi.next().unwrap().as_str().len();
+          reftype = match rfi.next().unwrap().as_str() {
+            "word" | "w" => GlobalType::Word(refcount),
+            "byte" | "b" => GlobalType::Byte(refcount),
+            "str"  | "s" => GlobalType::String(refcount),
+            _ => unreachable!()
+          };
+        } else {
+          reftype = GlobalType::Word(0);
+        }
+        typ = alloctype(reftype);
+      }
     } else {
-      reftype = GlobalType::Word(0);
+      let styp = a.as_str().strip_prefix("st:").unwrap();
+      let rtyp = styp.strip_prefix("&").unwrap_or(styp);
+      let rcnt = styp.len() - rtyp.len();
+      let tsym = get_symbol(String::from(rtyp), ps);
+      typ = Type::Stack(GlobalType::Struct(tsym, rcnt));
     }
-    typ = alloctype(reftype);
   }
-  
   return TypedSymbol(typ, sym);
 }
 
@@ -648,7 +677,7 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> B
   match expair.as_rule() {
     Rule::Identifier => {
       let name = get_symbol(expair.as_str().to_string(), ps);
-      return BooleanExpr::Ident(name);
+      return BooleanExpr::Loc(SymLoc(name,GlobalType::Unknown,0));
     }
     Rule::BooleanLiteral => {
       let lit = expair.as_str() == "true";
@@ -663,16 +692,8 @@ fn build_ast_from_boolean_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> B
     Rule::BinaryBooleanExpr => {
       let mut expr = expair.into_inner();
       let mut lhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
-      if expr.peek().unwrap().as_rule() == Rule::Index {
-        let index = build_ast_from_expr(expr.next().unwrap().into_inner(), ps);
-        lhs = Expr::Index(Box::new(lhs), Box::new(index));
-      }
       let bop = expr.next().unwrap();
       let mut rhs = build_ast_from_term(expr.next().unwrap().into_inner(), ps);
-      if !expr.is_empty() && expr.peek().unwrap().as_rule() == Rule::Index {
-        let index = build_ast_from_expr(expr.next().unwrap().into_inner(), ps);
-        rhs = Expr::Index(Box::new(rhs), Box::new(index));
-      }
       let op = match bop.as_str() {
         "==" => ComparisonOperator::Eq,
         "!=" => ComparisonOperator::NEq,
@@ -731,6 +752,58 @@ fn build_ast_from_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Vec<State
     body.push(build_ast_from_statement(pair.into_inner(), ps));
   }
   return body;
+}
+
+fn build_ast_from_lvalue(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> LValue {
+  let first_pair = pairs.next().unwrap();
+  let mut left;
+  if first_pair.as_rule() == Rule::Identifier {
+    let name = get_symbol(String::from(first_pair.as_str()), ps);
+    left = LValue::Sym(name);
+  } else {
+    let sub = first_pair.into_inner().next().unwrap().into_inner();
+    let slv = build_ast_from_lvalue(sub, ps);
+    left = LValue::Index(Box::new(slv), Expr::Word(Word::Unsigned(0)));
+  }
+  if pairs.is_empty() {
+    return left;
+  }
+  let next = pairs.next().unwrap();
+  let index;
+  let dot;
+  if next.as_rule() == Rule::Expr {
+    index = Some(build_ast_from_expr(next.into_inner(), ps));
+    dot = pairs.next();
+  } else {
+    index = None;
+    dot = Some(next);
+  }
+
+  if let Some(index_v) = index {
+    left = LValue::Index(Box::new(left), index_v);
+  }
+
+  if let Some(dot_pair) = dot {
+    let mut lvalue = left;
+    let mut dot_v = build_ast_from_lvalue(dot_pair.into_inner(), ps);
+    return shift_lvalue_recursion(lvalue, dot_v);
+  } else {
+    return left;
+  }
+}
+
+fn shift_lvalue_recursion(left: LValue, right: LValue) -> LValue {
+  match right {
+    LValue::Dot(ll, lf) => {
+      return LValue::Dot(Box::new(shift_lvalue_recursion(left, *ll)), lf);
+    }
+    LValue::Index(ll, ix) => {
+      return LValue::Index(Box::new(shift_lvalue_recursion(left, *ll)), ix);
+    }
+    LValue::Sym(ll) => {
+      return LValue::Dot(Box::new(left), ll);
+    }
+  }
 }
 
 

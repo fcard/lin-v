@@ -3,6 +3,7 @@ use crate::ast::*;
 use crate::simplify::*;
 use crate::machine_ast::*;
 use crate::saved::*;
+use crate::struct_size::*;
 use crate::consts::*;
 use crate::optimize::*;
 use std::collections::HashMap;
@@ -19,7 +20,9 @@ enum Var {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Value {
-  Var(Symbol,Var),
+  Var(SymLoc, Var),
+  VarIndex(SymLoc, SimpleIndex, Var),
+  VarRefField(SymLoc, i16, GlobalType, Var),
   Immediate(i16),
   Word(i32)
 }
@@ -55,13 +58,33 @@ impl Value {
   fn from_expr(expr: Expr, ls: &mut LowerState) -> Self {
     match expr {
       Expr::Word(w) => Value::from_word(w),
-      Expr::Ident(p) => {
-        let px = ls.variables.get(&p).unwrap();
-        Value::Var(p,*px)
+      Expr::Loc(symloc @ SymLoc(name, _, _)) => {
+        let px = ls.variables.get(&name).unwrap();
+        Value::Var(symloc,*px)
       }
-      _ => unreachable!()
+      Expr::LocIndex(symloc @ SymLoc(name, _, _), index) => {
+        let px = ls.variables.get(&name).unwrap();
+        Value::VarIndex(symloc, index, *px)
+      }
+      Expr::RefField(symloc @ SymLoc(name, _, _), offset, t) => {
+        let px = ls.variables.get(&name).unwrap();
+        Value::VarRefField(symloc, offset, t, *px)
+      }
+      a => panic!("oh gommy {:?}", a)
     }
   }
+
+  fn from_simple_index(sindex: SimpleIndex, ls: &LowerState) -> Self {
+    match sindex {
+      SimpleIndex::Immediate(imm) => Value::Immediate(imm),
+      SimpleIndex::Word(w) => Value::Word(w),
+      SimpleIndex::Loc(SymLoc(index, it, io)) => {
+        let ix = ls.variables.get(&index).cloned().unwrap();
+        Value::Var(SymLoc(index,it,io), ix)
+      }
+    }
+  }
+
 
   fn from_word(w: Word) -> Self {
     match w {
@@ -95,14 +118,15 @@ impl Value {
 
   fn into_register(self, r: Option<Register>, result: &mut Instructions) -> Register {
     match self {
-      Value::Var(_, Var::LocalReg(rt,_)) => { return rt; },
-      Value::Var(_, Var::LocalStack(s,t)) => {
+      Value::Var(SymLoc(_,_,0), Var::LocalReg(rt,_)) => { return rt; },
+      Value::Var(SymLoc(_,_,n), Var::LocalReg(rt,_)) => todo!(),
+      Value::Var(SymLoc(_,t,n), Var::LocalStack(s,_)) => {
         match r {
           Some(reg) => {
             if t.is_byte_type() {
-              result.push(Instruction::LB(reg, Register::SP, s));
+              result.push(Instruction::LB(reg, Register::SP, s+n));
             } else {
-              result.push(Instruction::LW(reg, Register::SP, s));
+              result.push(Instruction::LW(reg, Register::SP, s+n));
             }
             return reg;
           }
@@ -110,14 +134,14 @@ impl Value {
         }
       }
 
-      Value::Var(name, Var::Global(t)) => {
+      Value::Var(SymLoc(name,t,n), Var::Global(_)) => {
         match r {
           Some(reg) => {
-            result.push(Instruction::LA(reg, name));
+            result.push(Instruction::LA(reg, name, 0));
             if t.is_byte_type() {
-              result.push(Instruction::LB(reg, reg, 0));
+              result.push(Instruction::LB(reg, reg, n));
             } else if t.ptr_depth() == 0 {
-              result.push(Instruction::LW(reg, reg, 0));
+              result.push(Instruction::LW(reg, reg, n));
             }
             return reg;
           }
@@ -136,7 +160,52 @@ impl Value {
       Value::Var(_, Var::Function(name)) => {
         match r {
           Some(reg) => {
-            result.push(Instruction::LA(reg, name));
+            result.push(Instruction::LA(reg, name, 0));
+            return reg;
+          }
+          None => unreachable!()
+        }
+      }
+
+      Value::VarRefField(SymLoc(name,gt,offset), poff, pt, Var::LocalReg(rt,_)) => {
+        match r {
+          Some(reg) => {
+            if pt.is_byte_type() {
+              result.push(Instruction::LB(reg, rt, poff));
+            } else {
+              result.push(Instruction::LW(reg, rt, poff));
+            }
+            return reg;
+          }
+          None => unreachable!()
+        }
+      },
+
+      Value::VarRefField(SymLoc(name,gt,offset), poff, pt, Var::LocalStack(s,_)) => {
+        match r {
+          Some(reg) => {
+            result.push(Instruction::LW(reg, Register::SP, s+offset));
+            if pt.is_byte_type() {
+              result.push(Instruction::LB(reg, reg, poff));
+            } else {
+              result.push(Instruction::LW(reg, reg, poff));
+            }
+            return reg;
+          }
+          None => unreachable!()
+        }
+      }
+
+      Value::VarRefField(SymLoc(name,gt,offset), poff, pt, Var::Global(_)) => {
+        match r {
+          Some(reg) => {
+            result.push(Instruction::LA(reg, name, offset));
+            result.push(Instruction::LW(reg, reg, 0));
+            if pt.is_byte_type() {
+              result.push(Instruction::LB(reg, reg, poff));
+            } else {
+              result.push(Instruction::LW(reg, reg, poff));
+            }
             return reg;
           }
           None => unreachable!()
@@ -319,7 +388,9 @@ impl LowerState {
   }
 
   fn peek2_register(&mut self) -> Option<(Register,Register)> {
-    if let (Some(r0), Some(r1)) = (self.temp_registers.last(), self.temp_registers.get(self.temp_registers.len()-2)) {
+    if self.temp_registers.len() < 2 {
+      return None;
+    } else if let (Some(r0), Some(r1)) = (self.temp_registers.last(), self.temp_registers.get(self.temp_registers.len()-2)) {
       return Some((r0.clone(), r1.clone()));
     } else {
       return None;
@@ -458,8 +529,11 @@ pub fn compile(src: &str, path: &str) -> String {
       Instruction::JALR(rd, rs, w) => {
         result.push(format!("  jalr {}, {}, {}", cr(rd), cr(rs), w));
       }
-      Instruction::LA(rd, Symbol(n)) => {
+      Instruction::LA(rd, Symbol(n), 0) => {
         result.push(format!("  la {}, linv.label{}", cr(rd), n));
+      }
+      Instruction::LA(rd, Symbol(n), offset) => {
+        result.push(format!("  la {}, linv.label{}+{}", cr(rd), n, offset));
       }
       Instruction::LUI(rd, w) => {
         result.push(format!("  lui {}, {}", cr(rd), w));
@@ -562,6 +636,7 @@ fn compile_reg(reg: Register) -> &'static str {
 pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
   use Register::*;
   let (mut ast, symbol_map) = parse(src, PathBuf::from(path)).unwrap(); 
+  find_struct_sizes(&mut ast);
   eval_consts(&mut ast);
   let main = symbol_map.get("main").expect("cannot find main function");
   let (mut ast, mut symbol_n) = simplify(ast, symbol_map.len());
@@ -705,6 +780,8 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           GlobalType::Word(d) => GlobalType::Word(d+1),
           GlobalType::Byte(d) => GlobalType::Byte(d+1),
           GlobalType::String(d) => GlobalType::String(d+1),
+          GlobalType::Struct(name,d) => GlobalType::Struct(name,d+1),
+          GlobalType::Unknown => panic!("unknown type"),
         };
         ls.variables.insert(name, Var::LocalStack(n as i16, gtp));
         ls.with_register(&mut result, |r,rt| {
@@ -738,136 +815,78 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
       }
 
-      Statement::ArrayAssignmentSym(name, index, value) => {
+      Statement::AssignmentRefField(SymLoc(name,t,offset), foff, ft, value) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
-        let ix = ls.variables.get(&index).cloned().unwrap();
-        let vx = ls.variables.get(&value).cloned().unwrap();
-
-        let vix = Value::Var(index, ix);
-        let vvx = Value::Var(value, vx);
-
-        if nx.ptr_depth() == 0 {
-          panic!("cannot index non-pointer");
-        }
+        let vvx = Value::from_expr(value, &mut ls);
 
         match nx {
-          Var::LocalReg(rd, t) => {
-            if vix.requires_register_to_load() || vvx.requires_register_to_load() {
-              ls.with2_register(&mut result, |r,rt1,rt2| {
-                let ri = vix.into_register(Some(rt1), r);
-                let rv = vvx.into_register(Some(rt2), r);
-                if !t.is_byte_pointer() {
-                  r.push(Instruction::SLLI(rt1, ri, 2));
-                  r.push(Instruction::Add(rt1, rd, rt1));
-                  r.push(Instruction::SW(rv, rt1, 0));
-                } else {
-                  r.push(Instruction::Add(rt1, rd, ri));
-                  r.push(Instruction::SW(rv, rt1, 0));
-                }
-              });
-            } else {
-              let ri = vix.into_register(None, &mut result);
-              let rv = vvx.into_register(None, &mut result);
-              if let Some(rt) = ls.peek_register() {
-                if !t.is_byte_pointer() {
-                  result.push(Instruction::SLLI(rt, ri, 2));
-                  result.push(Instruction::Add(rt, rd, rt));
-                } else {
-                  result.push(Instruction::Add(rt, rd, ri));
-                }
-                result.push(Instruction::SW(rv, rt, 0));
-              } else if t.is_byte_pointer() {
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::SW(rv, rd, 0));
-                result.push(Instruction::Sub(rd, rd, ri));
+          Var::LocalReg(rd, _) => {
+            ls.with_register(&mut result, |r,rt| {
+              let rv = vvx.into_register(Some(rt), r);
+              if ft.is_byte_type() {
+                r.push(Instruction::SB(rv, rd, foff));
               } else {
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::SW(rv, rd, 0));
-                result.push(Instruction::Sub(rd, rd, ri));
-                result.push(Instruction::Sub(rd, rd, ri));
-                result.push(Instruction::Sub(rd, rd, ri));
-                result.push(Instruction::Sub(rd, rd, ri));
-              }
-            }
-          }
-
-          Var::LocalStack(s, t) => {
-            ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::LW(rt2, Register::SP, s));
-              let ri = vix.into_register(Some(rt1), r);
-
-              if !t.is_byte_pointer() {
-                r.push(Instruction::SLLI(rt1, ri, 2));
-                r.push(Instruction::Add(rt1, rt2, rt1));
-                let rv = vvx.into_register(Some(rt2), r);
-                r.push(Instruction::SW(rv, rt1, 0));
-              } else {
-                r.push(Instruction::Add(rt1, rt2, ri));
-                let rv = vvx.into_register(Some(rt2), r);
-                r.push(Instruction::SB(rv, rt1, 0));
+                r.push(Instruction::SW(rv, rd, foff));
               }
             });
           }
 
-          Var::Global(t) => {
+          Var::LocalStack(s, _) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::LA(rt2, name));
-              let ri = vix.into_register(Some(rt1), r);
-
-              if !t.is_byte_pointer() {
-                r.push(Instruction::SLLI(rt1, ri, 2));
-                r.push(Instruction::Add(rt1, rt2, rt1));
-                let rv = vvx.into_register(Some(rt2), r);
-                r.push(Instruction::SW(rv, rt1, 0));
+              let rv = vvx.into_register(Some(rt2), r);
+              r.push(Instruction::LW(rt1, Register::SP, s+offset));
+              if ft.is_byte_type() {
+                r.push(Instruction::SB(rv, rt1, foff));
               } else {
-                r.push(Instruction::Add(rt1, rt2, ri));
-                let rv = vvx.into_register(Some(rt2), r);
-                r.push(Instruction::SB(rv, rt1, 0));
+                r.push(Instruction::SW(rv, rt1, foff));
               }
             });
           }
 
-          ax @ Var::Const(_,t) => {
-            let vax = Value::Var(name, ax);
+          Var::Global(_) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              let ra = vax.into_register(Some(rt2), r);
-              let ri = vix.into_register(Some(rt1), r);
-
-              if !t.is_byte_pointer() {
-                r.push(Instruction::SLLI(rt1, ri, 2));
-                r.push(Instruction::Add(rt1, ra, rt1));
-                let rv = vvx.into_register(Some(rt2), r);
-                r.push(Instruction::SW(rv, rt1, 0));
+              let rv = vvx.into_register(Some(rt2), r);
+              r.push(Instruction::LA(rt1, name, offset));
+              r.push(Instruction::LW(rt1, rt1, 0));
+              if ft.is_byte_type() {
+                r.push(Instruction::SB(rv, rt1, foff));
               } else {
-                r.push(Instruction::Add(rt1, ra, ri));
-                let rv = vvx.into_register(Some(rt2), r);
-                r.push(Instruction::SB(rv, rt1, 0));
+                r.push(Instruction::SW(rv, rt1, foff));
               }
             });
           }
 
+          ax @ Var::Const(_,_) => {
+            let vax = Value::Var(SymLoc(name,t,offset), ax);
+            ls.with2_register(&mut result, |r,rt1,rt2| {
+              let ra = vax.into_register(Some(rt1), r);
+              let rv = vvx.into_register(Some(rt2), r);
+              if ft.is_byte_type() {
+                r.push(Instruction::SB(rv, ra, foff));
+              } else {
+                r.push(Instruction::SW(rv, ra, foff));
+              }
+            });
+          }
           Var::Function(_) => {
-            panic!("cannot index function");
+            panic!("cannot set fields for function");
           }
         }
       }
 
-      Statement::ArrayAssignmentWord(name, index, value) => {
+      Statement::ArrayAssignmentLoc(SymLoc(name,t,offset), index, SymLoc(value,vt,vo)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let vx = ls.variables.get(&value).cloned().unwrap();
 
-        let vix = Value::from_word(index);
-        let vvx = Value::Var(value, vx);
+        let vix = Value::from_simple_index(index, &ls);
+        let vvx = Value::Var(SymLoc(value,vt,vo), vx);
 
-        if nx.ptr_depth() == 0 {
+        if t.ptr_depth() == 0 {
           panic!("cannot index non-pointer");
         }
 
         match nx {
-          Var::LocalReg(rd, t) => {
+          Var::LocalReg(rd, _) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
               let ri = vix.into_register(Some(rt1), r);
               let rv = vvx.into_register(Some(rt2), r);
@@ -882,9 +901,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             });
           }
 
-          Var::LocalStack(s, t) => {
+          Var::LocalStack(s, _) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::LW(rt2, Register::SP, s));
+              r.push(Instruction::LW(rt2, Register::SP, s+offset));
               let ri = vix.into_register(Some(rt1), r);
 
               if !t.is_byte_pointer() {
@@ -900,9 +919,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             });
           }
 
-          Var::Global(t) => {
+          Var::Global(_) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::LA(rt2, name));
+              r.push(Instruction::LA(rt2, name, offset));
               let ri = vix.into_register(Some(rt1), r);
 
               if !t.is_byte_pointer() {
@@ -916,8 +935,8 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             });
           }
 
-          ax @ Var::Const(_,t) => {
-            let vax = Value::Var(name, ax);
+          ax @ Var::Const(_,_) => {
+            let vax = Value::Var(SymLoc(name,t,offset), ax);
             ls.with2_register(&mut result, |r,rt1,rt2| {
               let ra = vax.into_register(Some(rt2), r);
               let ri = vix.into_register(Some(rt1), r);
@@ -940,25 +959,25 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
       }
 
-      Statement::ArrayToArraySubAssignmentSym(array, i, value) => {
+      Statement::ArrayToArraySubAssignmentLoc(SymLoc(array,at,ao), i, SymLoc(value,vt,vo)) => {
         let ax = ls.variables.get(&array).cloned().unwrap();
         let vx = ls.variables.get(&value).cloned().unwrap();
         
-        let Var::LocalReg(ra,t) = ax else { panic!("lowering failed"); };
+        let Var::LocalReg(ra,_) = ax else { panic!("lowering failed"); };
         let Var::LocalReg(rv,_) = vx else { panic!("lowering failed"); };
 
-        if t.is_byte_pointer() {
+        if at.is_byte_pointer() {
           result.push(Instruction::SB(rv, ra, i as i16));
         } else {
           result.push(Instruction::SW(rv, ra, 4*(i as i16)));
         }
       }
 
-      Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ident(p)) => {
+      Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::Loc(SymLoc(p,pt,po))) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let px = ls.variables.get(&p).cloned().unwrap();
 
-        let vpx = Value::Var(p, px);
+        let vpx = Value::Var(SymLoc(p,pt,po), px);
 
         match nx {
           Var::LocalReg(rd,_) => {
@@ -967,17 +986,17 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               result.push(Instruction::Add(rd, rv, Register::Zero));
             }
           }
-          Var::Global(t) => {
+          Var::Global(_) => {
             if vpx.requires_register_to_load() {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let rv = vpx.into_register(Some(rt2), r);
-                r.push(Instruction::LA(rt1, p));
+                r.push(Instruction::LA(rt1, p, offset));
                 r.push(Instruction::sx(t, rv, rt1, 0));
               });
             } else {
               ls.with_register(&mut result, |r,rt| {
                 let rv = vpx.into_register(None, r);
-                r.push(Instruction::LA(rt, p));
+                r.push(Instruction::LA(rt, p, offset));
                 r.push(Instruction::sx(t, rv, rt, 0));
               });
             }
@@ -1007,94 +1026,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
       }
 
-      Statement::Assignment(name, AssignmentOperator::Eq, Expr::RefIndexSym(array,index)) => {
-        let nx = ls.variables.get(&name).cloned().unwrap();
-        let ax = ls.variables.get(&array).cloned().unwrap();
-        let ix = ls.variables.get(&index).cloned().unwrap();
-
-        let vax = Value::Var(array, ax);
-        let vix = Value::Var(index, ix);
-
-        if ax.ptr_depth() == 0 {
-          panic!("cannot index non-pointer");
-        }
-
-        match nx {
-          Var::LocalReg(rd,_) => {
-            if vax.requires_register_to_load() && vix.requires_register_to_load() {
-              ls.with_register(&mut result, |r,rt| {
-                let ra = vax.into_register(Some(rd), r);
-                let ri = vix.into_register(Some(rt), r);
-                if ax.global_type().is_byte_pointer() {
-                  r.push(Instruction::Add(rd, ra, ri));
-                } else {
-                  r.push(Instruction::SLLI(rt, ri, 2));
-                  r.push(Instruction::Add(rd, ra, rt));
-                }
-              });
-            } else {
-              let ra = vax.into_register(Some(rd), &mut result);
-              let ri = vix.into_register(Some(rd), &mut result);
-              result.push(Instruction::Add(rd, ra, ri));
-              if !ax.global_type().is_byte_pointer() {
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::Add(rd, rd, ri));
-              }
-            }
-          }
-          Var::LocalStack(s,t) => {
-            if (vax.requires_register_to_load() && vix.requires_register_to_load()) ||
-               (!ax.global_type().is_byte_pointer()) {
-              ls.with2_register(&mut result, |r,rt1,rt2| {
-                let ra = vax.into_register(Some(rt1), r);
-                let ri = vix.into_register(Some(rt2), r);
-                if ax.global_type().is_byte_pointer() {
-                  r.push(Instruction::Add(rt1, ra, ri));
-                } else {
-                  r.push(Instruction::SLLI(rt2, ri, 2));
-                  r.push(Instruction::Add(rt1, ra, rt2));
-                }
-                if t.is_byte_type() {
-                  r.push(Instruction::SB(rt1, Register::SP, s));
-                } else {
-                  r.push(Instruction::SW(rt1, Register::SP, s));
-                }
-              });
-            } else {
-              ls.with_register(&mut result, |r,rt| {
-                let ra = vax.into_register(Some(rt), r);
-                let ri = vix.into_register(Some(rt), r);
-                r.push(Instruction::Add(rt, ra, ri));
-                if t.is_byte_type() {
-                  r.push(Instruction::SB(rt, Register::SP, s));
-                } else {
-                  r.push(Instruction::SW(rt, Register::SP, s));
-                }
-              });
-            }
-          }
-          Var::Global(t) => {
-            ls.with2_register(&mut result, |r,rt1,rt2| {
-              let ra = vax.into_register(Some(rt1), r);
-              let ri = vix.into_register(Some(rt2), r);
-              if ax.global_type().is_byte_pointer() {
-                r.push(Instruction::Add(rt1, ra, ri));
-              } else {
-                r.push(Instruction::SLLI(rt2, ri, 2));
-                r.push(Instruction::Add(rt1, ra, rt2));
-              }
-              r.push(Instruction::LA(rt2, name));
-              r.push(Instruction::sx(t, rt1, rt2, 0));
-            });
-          }
-          Var::Const(_,_) | Var::Function(_) => {
-            panic!("cannot assign to constant");
-          }
-        }
-      }
-
-      Statement::Assignment(name, AssignmentOperator::Eq, Expr::RefSym(value)) => {
+      Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::RefLoc(SymLoc(value,vt,vo))) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let vx = ls.variables.get(&value).cloned().unwrap();
 
@@ -1104,29 +1036,29 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           }
 
           (Var::LocalReg(rd,_), Var::LocalStack(s,_)) => {
-            result.push(Instruction::AddI(rd, Register::SP, s));
+            result.push(Instruction::AddI(rd, Register::SP, s+offset));
           }
 
           (Var::LocalReg(rd,_), Var::Global(_)) => {
-            result.push(Instruction::LA(rd, value));
+            result.push(Instruction::LA(rd, value, vo));
           }
 
           (Var::Global(t), Var::LocalReg(_,_)) => {
             panic!("cannot get reference to register");
           }
 
-          (Var::Global(t), Var::LocalStack(vs,_)) => {
+          (Var::Global(_), Var::LocalStack(vs,_)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::LA(rt1, name));
-              r.push(Instruction::AddI(rt2, Register::SP, vs));
-              r.push(Instruction::SW(rt2, rt1, 0));
+              r.push(Instruction::LA(rt1, name, 0));
+              r.push(Instruction::AddI(rt2, Register::SP, vs+vo));
+              r.push(Instruction::SW(rt2, rt1, offset));
             });
           }
-          (Var::Global(t), Var::Global(vt)) => {
+          (Var::Global(_), Var::Global(_)) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
-              r.push(Instruction::LA(rt1, name));
-              r.push(Instruction::LA(rt2, value));
-              r.push(Instruction::SW(rt2, rt1, 0));
+              r.push(Instruction::LA(rt1, name, 0));
+              r.push(Instruction::LA(rt2, value, vo));
+              r.push(Instruction::SW(rt2, rt1, offset));
             });
           }
           (Var::LocalStack(s,_), Var::LocalReg(rs,_)) => {
@@ -1134,26 +1066,26 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           }
           (Var::LocalStack(s,_), Var::LocalStack(vs,_)) => {
             ls.with_register(&mut result, |r,rt| {
-              r.push(Instruction::AddI(rt, Register::SP, vs));
-              r.push(Instruction::SW(rt, Register::SP, s));
+              r.push(Instruction::AddI(rt, Register::SP, vs+vo));
+              r.push(Instruction::SW(rt, Register::SP, s+offset));
             });
           }
-          (Var::LocalStack(s,_), Var::Global(vt)) => {
+          (Var::LocalStack(s,_), Var::Global(_)) => {
             ls.with_register(&mut result, |r,rt| {
-              r.push(Instruction::LA(rt, name));
-              r.push(Instruction::SW(rt, Register::SP, s));
+              r.push(Instruction::LA(rt, name, vo));
+              r.push(Instruction::SW(rt, Register::SP, s+offset));
             });
           }
           _ => todo!()
         }
       }
 
-      Statement::Assignment(name, AssignmentOperator::Eq, Expr::RefIndexWord(array,index)) => {
+      Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::RefLocIndex(SymLoc(array,at,ao),index)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let ax = ls.variables.get(&array).cloned().unwrap();
         
-        let vax = Value::Var(array, ax);
-        let vix = Value::from_word(index);
+        let vax = Value::Var(SymLoc(array,at,ao), ax);
+        let vix = Value::from_simple_index(index, &ls);
 
         if ax.ptr_depth() == 0 {
           panic!("cannot index non-pointer");
@@ -1163,7 +1095,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           Var::LocalReg(rd,_) => {
             if let Value::Immediate(imm) = vix {
               let ra = vax.into_register(Some(rd), &mut result);
-              if ax.global_type().is_byte_pointer() {
+              if at.is_byte_pointer() {
                 result.push(Instruction::AddI(rd, ra, imm));
               } else {
                 result.push(Instruction::AddI(rd, ra, 4*imm));
@@ -1173,7 +1105,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               ls.with_register(&mut result, |r,rt| {
                 let ra = vax.into_register(Some(rd), r);
                 let ri = vix.into_register(Some(rt), r);
-                if ax.global_type().is_byte_pointer() {
+                if at.is_byte_pointer() {
                   r.push(Instruction::Add(rd, ra, ri));
                 } else {
                   r.push(Instruction::SLLI(rt, ri, 2));
@@ -1184,43 +1116,43 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               let ra = vax.into_register(Some(rd), &mut result);
               let ri = vix.into_register(Some(rd), &mut result);
               result.push(Instruction::Add(rd, ra, ri));
-              if !ax.global_type().is_byte_pointer() {
+              if !at.is_byte_pointer() {
                 result.push(Instruction::Add(rd, rd, ri));
                 result.push(Instruction::Add(rd, rd, ri));
                 result.push(Instruction::Add(rd, rd, ri));
               }
             }
           }
-          Var::LocalStack(s,t) => {
+          Var::LocalStack(s,_) => {
             if let Value::Immediate(imm) = vix {
               ls.with_register(&mut result, |r,rt| {
                 let ra = vax.into_register(Some(rt), r);
-                if ax.global_type().is_byte_pointer() {
-                  r.push(Instruction::LW(rt, ra, imm));
+                if at.is_byte_pointer() {
+                  r.push(Instruction::AddI(rt, ra, imm));
                 } else {
-                  r.push(Instruction::LW(rt, ra, 4*imm));
+                  r.push(Instruction::AddI(rt, ra, 4*imm));
                 }
                 if t.is_byte_type() {
-                  r.push(Instruction::SB(rt, Register::SP, s));
+                  r.push(Instruction::SB(rt, Register::SP, s+offset));
                 } else {
-                  r.push(Instruction::SW(rt, Register::SP, s));
+                  r.push(Instruction::SW(rt, Register::SP, s+offset));
                 }
               });
             } else if (vax.requires_register_to_load() && vix.requires_register_to_load()) ||
-               (!ax.global_type().is_byte_pointer()) {
+               (!at.is_byte_pointer()) {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
-                if ax.global_type().is_byte_pointer() {
+                if at.is_byte_pointer() {
                   r.push(Instruction::Add(rt1, ra, ri));
                 } else {
                   r.push(Instruction::SLLI(rt2, ri, 2));
                   r.push(Instruction::Add(rt1, ra, rt2));
                 }
                 if t.is_byte_type() {
-                  r.push(Instruction::SB(rt1, Register::SP, s));
+                  r.push(Instruction::SB(rt1, Register::SP, s+offset));
                 } else {
-                  r.push(Instruction::SW(rt1, Register::SP, s));
+                  r.push(Instruction::SW(rt1, Register::SP, s+offset));
                 }
               });
             } else {
@@ -1229,37 +1161,37 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 let ri = vix.into_register(Some(rt), r);
                 r.push(Instruction::Add(rt, ra, ri));
                 if t.is_byte_type() {
-                  r.push(Instruction::SB(rt, Register::SP, s));
+                  r.push(Instruction::SB(rt, Register::SP, s+offset));
                 } else {
-                  r.push(Instruction::SW(rt, Register::SP, s));
+                  r.push(Instruction::SW(rt, Register::SP, s+offset));
                 }
               });
             }
           }
-          Var::Global(t) => {
+          Var::Global(_) => {
             if let Value::Immediate(imm) = vix {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
-                if ax.global_type().is_byte_pointer() {
-                  r.push(Instruction::LW(rt1, ra, imm));
+                if at.is_byte_pointer() {
+                  r.push(Instruction::AddI(rt1, ra, imm));
                 } else {
-                  r.push(Instruction::LW(rt1, ra, 4*imm));
+                  r.push(Instruction::AddI(rt1, ra, 4*imm));
                 }
-                r.push(Instruction::LA(rt2, name));
-                r.push(Instruction::sx(t, rt1, rt2, 0));
+                r.push(Instruction::LA(rt2, name, 0));
+                r.push(Instruction::sx(t, rt1, rt2, offset));
               });
             } else {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
-                if ax.global_type().is_byte_pointer() {
+                if at.is_byte_pointer() {
                   r.push(Instruction::Add(rt1, ra, ri));
                 } else {
                   r.push(Instruction::SLLI(rt2, ri, 2));
                   r.push(Instruction::Add(rt1, ra, rt2));
                 }
-                r.push(Instruction::LA(rt2, name));
-                r.push(Instruction::sx(t, rt1, rt2, 0));
+                r.push(Instruction::LA(rt2, name, 0));
+                r.push(Instruction::sx(t, rt1, rt2, offset));
               });
             }
           }
@@ -1269,33 +1201,26 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
       }
 
-      Statement::Assignment(name, AssignmentOperator::Eq, value @ (Expr::IndexSym(array,_) | Expr::IndexWord(array,_))) => {
+      Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::LocIndex(SymLoc(array,at,ao),sindex)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let ax = ls.variables.get(&array).cloned().unwrap();
 
-        let vax = Value::Var(array, ax);
-        let vix = match value {
-          Expr::IndexSym(_,index) => {
-            let ix = ls.variables.get(&index).cloned().unwrap();
-            Value::Var(index, ix)
-          }
-          Expr::IndexWord(_,index) => Value::from_word(index),
-          _ => unreachable!()
-        };
+        let vax = Value::Var(SymLoc(array,at,ao), ax);
+        let vix = Value::from_simple_index(sindex, &ls);
 
         match nx {
           Var::LocalReg(rd,_) => {
             if let Value::Immediate(imm) = vix {
               let ra = vax.into_register(Some(rd), &mut result);
-              result.push(Instruction::alx(ax.global_type(), rd, ra, imm));
+              result.push(Instruction::alx(at, rd, ra, imm));
 
             } else if vax.requires_register_to_load() && vix.requires_register_to_load() {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
-                r.push(Instruction::ix(ax.global_type(), rt2, ri));
+                r.push(Instruction::ix(at, rt2, ri));
                 r.push(Instruction::Add(rd, ra, rt2));
-                r.push(Instruction::lx(ax.global_type(), rd, rd, 0));
+                r.push(Instruction::lx(at, rd, rd, 0));
               });
             } else if vax.requires_register_to_load() || vix.requires_register_to_load() {
               ls.with_register(&mut result, |r,rt| {
@@ -1303,68 +1228,68 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 let ri = vix.into_register(Some(rt), r);
                 r.push(Instruction::ix(ax.global_type(), rd, ri));
                 r.push(Instruction::Add(rd, rd, ra));
-                r.push(Instruction::lx(ax.global_type(), rd, rd, 0));
+                r.push(Instruction::lx(at, rd, rd, 0));
               });
             } else {
               let ra = vax.into_register(None, &mut result);
               let ri = vix.into_register(None, &mut result);
-              result.push(Instruction::ix(ax.global_type(), rd, ri));
+              result.push(Instruction::ix(at, rd, ri));
               result.push(Instruction::Add(rd, rd, ra));
-              result.push(Instruction::lx(ax.global_type(), rd, rd, 0));
+              result.push(Instruction::lx(at, rd, rd, 0));
             }
           }
-          Var::LocalStack(s,t) => {
+          Var::LocalStack(s,_) => {
             if let Value::Immediate(imm) = vix {
               ls.with_register(&mut result, |r,rt| {
                 let ra = vax.into_register(Some(rt), r);
-                r.push(Instruction::alx(ax.global_type(), rt, ra, imm));
-                r.push(Instruction::sx(t, rt, Register::SP, s));
+                r.push(Instruction::alx(at, rt, ra, imm));
+                r.push(Instruction::sx(t, rt, Register::SP, s+offset));
               });
             } else if vax.requires_register_to_load() || vix.requires_register_to_load() {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
-                r.push(Instruction::ix(ax.global_type(), rt2, ri));
+                r.push(Instruction::ix(at, rt2, ri));
                 r.push(Instruction::Add(rt2, ra, rt2));
-                r.push(Instruction::lx(ax.global_type(), rt2, rt2, 0));
+                r.push(Instruction::lx(at, rt2, rt2, 0));
                 if t.is_byte_type() {
-                  r.push(Instruction::SB(rt2, Register::SP, s));
+                  r.push(Instruction::SB(rt2, Register::SP, s+offset));
                 } else {
-                  r.push(Instruction::SW(rt2, Register::SP, s));
+                  r.push(Instruction::SW(rt2, Register::SP, s+offset));
                 }
               });
             } else {
               ls.with_register(&mut result, |r,rt| {
                 let ra = vax.into_register(None, r);
                 let ri = vix.into_register(None, r);
-                r.push(Instruction::ix(ax.global_type(), rt, ri));
+                r.push(Instruction::ix(at, rt, ri));
                 r.push(Instruction::Add(rt, ra, rt));
-                r.push(Instruction::lx(ax.global_type(), rt, rt, 0));
+                r.push(Instruction::lx(at, rt, rt, 0));
                 if t.is_byte_type() {
-                  r.push(Instruction::SB(rt, Register::SP, s));
+                  r.push(Instruction::SB(rt, Register::SP, s+offset));
                 } else {
-                  r.push(Instruction::SW(rt, Register::SP, s));
+                  r.push(Instruction::SW(rt, Register::SP, s+offset));
                 }
               });
             }
           }
-          Var::Global(t) => {
+          Var::Global(_) => {
             if let Value::Immediate(imm) = vix {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt2), r);
-                r.push(Instruction::alx(ax.global_type(), rt2, ra, imm));
-                r.push(Instruction::LA(rt1, name));
-                r.push(Instruction::sx(t, rt2, rt1, 0));
+                r.push(Instruction::alx(at, rt2, ra, imm));
+                r.push(Instruction::LA(rt1, name, 0));
+                r.push(Instruction::sx(t, rt2, rt1, offset));
               });
             } else {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
-                r.push(Instruction::ix(ax.global_type(), rt2, ri));
+                r.push(Instruction::ix(at, rt2, ri));
                 r.push(Instruction::Add(rt2, ra, rt2));
-                r.push(Instruction::lx(ax.global_type(), rt2, rt2, 0));
-                r.push(Instruction::LA(rt1, name));
-                r.push(Instruction::sx(t, rt2, rt1, 0));
+                r.push(Instruction::lx(at, rt2, rt2, 0));
+                r.push(Instruction::LA(rt1, name, 0));
+                r.push(Instruction::sx(t, rt2, rt1, offset));
               });
             }
           }
@@ -1374,30 +1299,25 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
       }
 
-      Statement::Assignment(name, AssignmentOperator::Eq, Expr::Word(word)) => {
+      Statement::AssignmentLoc(SymLoc(name,t,offset), value @ (Expr::Word(_) | Expr::RefField(_,_,_))) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
-        let wn;
-        let wx;
-        match word {
-          Word::Signed(n) => {wn = n as u32; wx = i16::try_from(n)}
-          Word::Unsigned(n) => {wn = n; wx = i16::try_from(n)}
-        }
-        if let Ok(wx) = wx {
+        let vvx = Value::from_expr(value, &mut ls);
+        if let Value::Immediate(wx) = vvx {
           match nx {
             Var::LocalReg(rd,_) => {
               result.push(Instruction::AddI(rd, Register::Zero, wx));
             }
-            Var::Global(t) => {
+            Var::Global(_) => {
               ls.with2_register(&mut result, |r,rt1,rt2| {
-                r.push(Instruction::LA(rt1, name));
+                r.push(Instruction::LA(rt1, name, 0));
                 r.push(Instruction::AddI(rt2, Register::Zero, wx));
-                r.push(Instruction::sx(t, rt2, rt1, 0));
+                r.push(Instruction::sx(t, rt2, rt1, offset));
               });
             }
             Var::LocalStack(s,_) => {
               ls.with_register(&mut result, |r,rt| {
                 r.push(Instruction::AddI(rt, Register::Zero, wx));
-                r.push(Instruction::SW(rt, Register::SP, s));
+                r.push(Instruction::sx(t, rt, Register::SP, s+offset));
               });
             }
             Var::Const(_,_) | Var::Function(_) => {
@@ -1405,30 +1325,21 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             }
           }
         } else {
-          let mut wl = (wn & 0x00000fff) as i16;
-          let mut wh = wn >> 12;
-          if wl > 2047 {
-            wh += 1;
-            wl = ((wl as u16) | 0xf000) as i16;
-          }
           match nx {
             Var::LocalReg(rd,_) => {
-              result.push(Instruction::LUI(rd, wh));
-              result.push(Instruction::AddI(rd, rd, wl));
+              vvx.into_register(Some(rd), &mut result);
             }
-            Var::Global(t) => {
+            Var::Global(_) => {
               ls.with2_register(&mut result, |r,rt1,rt2| {
-                r.push(Instruction::LA(rt1, name));
-                r.push(Instruction::LUI(rt2, wh));
-                r.push(Instruction::AddI(rt2, rt2, wl));
-                r.push(Instruction::sx(t, rt2, rt1, 0));
+                vvx.into_register(Some(rt2), r);
+                r.push(Instruction::LA(rt1, name, 0));
+                r.push(Instruction::sx(t, rt2, rt1, offset));
               });
             }
             Var::LocalStack(s,_) => {
               ls.with_register(&mut result, |r,rt| {
-                r.push(Instruction::LUI(rt, wh));
-                r.push(Instruction::AddI(rt, rt, wl));
-                r.push(Instruction::SW(rt, Register::SP, s));
+                vvx.into_register(Some(rt), r);
+                r.push(Instruction::sx(t, rt, Register::SP, s+offset));
               });
             }
             Var::Const(_,_) | Var::Function(_) => {
@@ -1437,7 +1348,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           }
         }
       }
-      Statement::Assignment(name, AssignmentOperator::Eq, Expr::Binary(lhs, op, rhs)) => {
+      Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::Binary(lhs, op, rhs)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let vpx = Value::from_expr(*lhs, &mut ls);
         let vqx = Value::from_expr(*rhs, &mut ls);
@@ -1461,23 +1372,23 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               let rp = vpx.into_register(Some(rd), &mut result);
               result.push(instruction_fn(rd, rp));
             }
-            Var::LocalStack(s,t) => {
+            Var::LocalStack(s,_) => {
               ls.with_register(&mut result, |r,rt| {
                 let rp = vpx.into_register(Some(rt), r);
                 r.push(instruction_fn(rt, rp));
                 if t.is_byte_type() {
-                  r.push(Instruction::SB(rt, Register::SP, s));
+                  r.push(Instruction::SB(rt, Register::SP, s+offset));
                 } else {
-                  r.push(Instruction::SW(rt, Register::SP, s));
+                  r.push(Instruction::SW(rt, Register::SP, s+offset));
                 }
               });
             }
-            Var::Global(t) => {
+            Var::Global(_) => {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let rp = vpx.into_register(Some(rt2), r);
                 r.push(instruction_fn(rt2, rp));
-                r.push(Instruction::LA(rt1, name));
-                r.push(Instruction::sx(t, rt2, rt1, 0));
+                r.push(Instruction::LA(rt1, name, 0));
+                r.push(Instruction::sx(t, rt2, rt1, offset));
               });
             }
             Var::Const(_,_) | Var::Function(_) => {
@@ -1514,16 +1425,16 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 result.push(instruction_fn(rd, rp, rq));
               }
             }
-            Var::LocalStack(s,t) => {
+            Var::LocalStack(s,_) => {
               if vpx.requires_register_to_load() && vqx.requires_register_to_load() {
                 ls.with2_register(&mut result, |r,rt1,rt2| {
                   let rp = vpx.into_register(Some(rt1), r);
                   let rq = vqx.into_register(Some(rt2), r);
                   r.push(instruction_fn(rt2, rp, rq));
                   if t.is_byte_type() {
-                    r.push(Instruction::SB(rt2, Register::SP, s));
+                    r.push(Instruction::SB(rt2, Register::SP, s+offset));
                   } else {
-                    r.push(Instruction::SW(rt2, Register::SP, s));
+                    r.push(Instruction::SW(rt2, Register::SP, s+offset));
                   }
                 });
               } else {
@@ -1532,20 +1443,20 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                   let rq = vqx.into_register(Some(rt), r);
                   r.push(instruction_fn(rt, rp, rq));
                   if t.is_byte_type() {
-                    r.push(Instruction::SB(rt, Register::SP, s));
+                    r.push(Instruction::SB(rt, Register::SP, s+offset));
                   } else {
-                    r.push(Instruction::SW(rt, Register::SP, s));
+                    r.push(Instruction::SW(rt, Register::SP, s+offset));
                   }
                 });
               }
             }
-            Var::Global(t) => {
+            Var::Global(_) => {
               ls.with2_register(&mut result, move |r,rt1,rt2| {
                 let rp = vpx.into_register(Some(rt1), r);
                 let rq = vqx.into_register(Some(rt2), r);
                 r.push(instruction_fn(rt2, rp, rq));
-                r.push(Instruction::LA(rt1, name));
-                r.push(Instruction::sx(t, rt2, rt1, 0));
+                r.push(Instruction::LA(rt1, name, 0));
+                r.push(Instruction::sx(t, rt2, rt1, offset));
               });
             } 
             Var::Const(_,_) | Var::Function(_) => {
@@ -1555,7 +1466,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
       }
 
-      Statement::Assignment(name, AssignmentOperator::Eq, Expr::Ret(r)) => {
+      Statement::AssignmentLoc(SymLoc(name,nt,offset), Expr::Ret(r)) => {
         let reg = match r {
           0 => Register::A0,
           1 => Register::A1,
@@ -1571,17 +1482,17 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           Var::LocalReg(rd,_) => {
             result.push(Instruction::Add(rd, reg, Register::Zero));
           }
-          Var::Global(t) => {
+          Var::Global(_) => {
             ls.with_register(&mut result, |r,rt| {
-              r.push(Instruction::LA(rt, name));
-              r.push(Instruction::sx(t, reg, rt, 0));
+              r.push(Instruction::LA(rt, name, 0));
+              r.push(Instruction::sx(nt, reg, rt, offset));
             });
           }
-          Var::LocalStack(s,t) => {
-            if t.is_byte_type() {
-              result.push(Instruction::SB(reg, Register::SP, s));
+          Var::LocalStack(s,_) => {
+            if nt.is_byte_type() {
+              result.push(Instruction::SB(reg, Register::SP, s+offset));
             } else {
-              result.push(Instruction::SW(reg, Register::SP, s));
+              result.push(Instruction::SW(reg, Register::SP, s+offset));
             }
           }
           Var::Const(_,_) | Var::Function(_) => {
@@ -1594,24 +1505,24 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         use Register::*;
         let mut ps = values.into_iter();
         let mut areg = vec![A7,A6,A5,A4,A3,A2,A1,A0];
-        while let Some(Expr::Ident(p)) = ps.next() {
+        while let Some(Expr::Loc(SymLoc(p,t,po))) = ps.next() {
           let ax = areg.pop().expect("too many return values");
           if let Some(v) = ls.variables.get(&p).cloned() {
             match v {
               Var::LocalReg(reg,_) => {
                 result.push(Instruction::Add(ax, reg, Register::Zero));
               }
-              Var::Global(t) => {
-                result.push(Instruction::LA(ax, p));
+              Var::Global(_) => {
+                result.push(Instruction::LA(ax, p, po));
                 if t.ptr_depth() == 0 {
                   result.push(Instruction::lx(t, ax, ax, 0));
                 }
               }
-              Var::LocalStack(s,t) => {
+              Var::LocalStack(s,_) => {
                 if t.is_byte_type() {
-                  result.push(Instruction::SB(ax, Register::SP, s));
+                  result.push(Instruction::SB(ax, Register::SP, s+po));
                 } else {
-                  result.push(Instruction::SW(ax, Register::SP, s));
+                  result.push(Instruction::SW(ax, Register::SP, s+po));
                 }
               }
               Var::Const(_,_) | Var::Function(_) => {
@@ -1625,28 +1536,28 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         result.push(Instruction::JAL(Zero, ls.end_label));
       }
 
-      Statement::Call(name, args) => {
+      Statement::CallLoc(SymLoc(name,t,offset), args) => {
         use Register::*;
         let func = ls.variables.get(&name).cloned().unwrap();
         let mut areg = vec![A7, A6, A5, A4, A3, A2, A1, A0];
         let mut itargs = args.into_iter();
-        while let Some(Expr::Ident(p)) = itargs.next() {
+        while let Some(Expr::Loc(SymLoc(p,t,po))) = itargs.next() {
           let ax = areg.pop().unwrap();
           match ls.variables.get(&p).cloned().unwrap() {
             Var::LocalReg(reg,_) => {
               result.push(Instruction::Add(ax, reg, Register::Zero));
             }
-            Var::Global(t) => {
-              result.push(Instruction::LA(ax, p));
+            Var::Global(_) => {
+              result.push(Instruction::LA(ax, p, po));
               if t.ptr_depth() == 0 {
                 result.push(Instruction::lx(t, ax, ax, 0));
               }
             }
             Var::LocalStack(s,_) => {
-              result.push(Instruction::LW(ax, Register::SP, s));
+              result.push(Instruction::LW(ax, Register::SP, s+po));
             }
             px @ (Var::Const(_,_) | Var::Function(_)) => {
-              Value::Var(p, px).into_register(Some(ax), &mut result);
+              Value::Var(SymLoc(p,t,po), px).into_register(Some(ax), &mut result);
             }
             _ => {
               panic!("cannot compile with generic pointer expression at this moment");
@@ -1669,12 +1580,12 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             result.push(Instruction::JALR(Register::RA, Register::T0, 0));
           }
           Var::Global(_) => {
-            result.push(Instruction::LA(Register::T0, name));
+            result.push(Instruction::LA(Register::T0, name, 0));
             result.push(Instruction::LW(Register::T0, Register::T0, 0));
             result.push(Instruction::JALR(Register::RA, Register::T0, 0));
           }
-          fx @ Var::Const(_, _) => {
-            let rf = Value::Var(name, fx).into_register(Some(Register::T0), &mut result);
+          fx @ Var::Const(_, ft) => {
+            let rf = Value::Var(SymLoc(name, ft, 0), fx).into_register(Some(Register::T0), &mut result);
             result.push(Instruction::JALR(Register::RA, Register::T0, 0));
           }
         }
@@ -1684,23 +1595,23 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         use Register::*;
         let mut areg = vec![A6, A5, A4, A3, A2, A1, A0];
         let mut itargs = args.into_iter();
-        while let Some(Expr::Ident(p)) = itargs.next() {
+        while let Some(Expr::Loc(SymLoc(p,t,po))) = itargs.next() {
           let ax = areg.pop().unwrap();
           match ls.variables.get(&p).cloned().unwrap() {
             Var::LocalReg(reg,_) => {
               result.push(Instruction::Add(ax, reg, Register::Zero));
             }
-            Var::Global(t) => {
-              result.push(Instruction::LA(ax, p));
+            Var::Global(_) => {
+              result.push(Instruction::LA(ax, p, po));
               if t.ptr_depth() == 0 {
                 result.push(Instruction::lx(t, ax, ax, 0));
               }
             }
             Var::LocalStack(s,_) => {
-              result.push(Instruction::LW(ax, Register::SP, s));
+              result.push(Instruction::LW(ax, Register::SP, s+po));
             }
             px @ Var::Const(_,_) => {
-              Value::Var(p, px).into_register(Some(ax), &mut result);
+              Value::Var(SymLoc(p,t,po), px).into_register(Some(ax), &mut result);
             }
             _ => {
               panic!("cannot compile with generic pointer expression at this moment");
@@ -1769,7 +1680,7 @@ fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (B
       branch.push(Instruction::BEq(Register::Zero, Register::Zero, label));
     }
 
-    BooleanExpr::Ident(symbol) => {
+    BooleanExpr::Loc(SymLoc(symbol,_,_)) => {
       match ls.variables.get(&symbol).cloned() {
         Some(Var::LocalReg(register,_)) => {
           branch.push(Instruction::BEq(register, Register::Zero, label));
@@ -1783,7 +1694,7 @@ fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (B
       }
     }
 
-    BooleanExpr::ComparisonSym(lhs, op, rhs) => {
+    BooleanExpr::ComparisonSym(SymLoc(lhs,lt,lo), op, SymLoc(rhs,rt,ro)) => {
       let r0 = match ls.variables.get(&lhs) {
         Some(Var::LocalReg(r,_)) => *r,
         Some(_) => panic!("lowering failed"),
@@ -1839,7 +1750,7 @@ fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbo
     }
     BooleanExpr::Literal(false) => {}
 
-    BooleanExpr::Ident(symbol) => {
+    BooleanExpr::Loc(SymLoc(symbol,_,_)) => {
       match ls.variables.get(&symbol).cloned() {
         Some(Var::LocalReg(register,_)) => {
           branch.push(Instruction::BNe(register, Register::Zero, label));
@@ -1853,7 +1764,7 @@ fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbo
       }
     }
 
-    BooleanExpr::ComparisonSym(lhs, op, rhs) => {
+    BooleanExpr::ComparisonSym(SymLoc(lhs,lt,lo), op, SymLoc(rhs,rt,ro)) => {
       let r0 = match ls.variables.get(&lhs) {
         Some(Var::LocalReg(r,_)) => *r,
         Some(_) => panic!("lowering failed"),

@@ -1,11 +1,14 @@
 Program = _{ SOI ~ Break? ~ TopStatement+ ~ Break? ~ EOI }
 
-TopStatement = _{ FunctionDefinition | GlobalDefinition | ConstDefinition | Directive }
+TopStatement = _{ FunctionDefinition | GlobalDefinition | ConstDefinition | Directive | StructDefinition }
 
 FunctionDefinition = { "function " ~ Identifier ~ ParamList? ~ Break ~ Statement* ~ "end" ~ Break }
 
 ParamList = _{ "(" ~ Params? ~ ")" }
-Params = { (TypePtr? ~ Identifier ~ ",")* ~ TypePtr? ~ Identifier }
+Params = { (GTypePtr? ~ Identifier ~ ",")* ~ GTypePtr? ~ Identifier }
+
+StructDefinition = { "struct" ~ Identifier ~ Break ~ (FieldType ~ Identifier ~ Break)+ ~ "end" ~ Break }
+FieldType = { TypePtrRef? ~ ("word" | "byte" | Identifier) }
 
 Directive = { IncludeDirective | DefineDirective }
 
@@ -84,36 +87,36 @@ ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" 
 LetStatement = { "let " ~ TypedIdentifier ~ ArraySize?  ~ "=" ~ Expr ~ LetBlock? ~ Break }
 LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
 ArraySize = { "[" ~ Word ~ "]" }
-Assignment = { Identifier ~ ("[" ~ Expr ~ "]")? ~ (SingleAssignment | MultipleAssignment) }
+Assignment = { LValue ~ (SingleAssignment | MultipleAssignment) }
 SingleAssignment = { AssignmentOperator ~ Expr ~ Break }
-MultipleAssignment = { ("," ~ Identifier ~ ("[" ~ Expr ~"]")?)+ ~ "=" ~ FunctionCall }
+MultipleAssignment = { ("," ~ LValue)+ ~ "=" ~ FunctionCall }
+LValue = { (Identifier | "(" ~ Deref ~ ")") ~ ("[" ~ Expr ~ "]")? ~ ("." ~ LValue)* }
 DerefAssignment = { "*" ~ Assignment }
 Return = { "return" ~ ((Expr ~ ",")* ~ Expr)? ~ Break }
 Goto = { "goto " ~ Identifier ~ Break }
 Label = { "label " ~ Identifier ~ Break }
-FunctionCall = { Identifier ~ "(" ~ Args? ~ ")" ~ Break }
+FunctionCall = { LValue ~ "(" ~ Args? ~ ")" ~ Break }
 SystemCall = { "@" ~ Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 
-Expr = { StartsWithTerm | RefExpr | UnaryExpr | Identifier | BooleanExpr | ArrayExpr | Malloc }
+Expr = { StartsWithTerm | RefExpr | UnaryExpr | LValue | BooleanExpr | ArrayExpr | Malloc }
 ArrayExpr = { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }
 Malloc = { "@malloc" ~ "(" ~ Expr ~ ")" }
-StartsWithTerm = { Term ~ ContinuedExpr? }
-ContinuedExpr = _{ BinaryExpr | Index }
-Index = { "[" ~ Expr ~ "]" }
-RefExpr = { "&" ~ Identifier ~ ("[" ~ Expr ~ "]")? }
-BinaryExpr = { PUSH(ChainBooleanOperator | BinaryOperator | BooleanOperator) ~ Term ~ (PEEK ~ Term)* ~ DROP }
+StartsWithTerm = { Term ~ BinaryExpr? }
+RefExpr = { "&" ~ LValue }
+BinaryExpr = { PUSH(ChainBooleanOperator | BinaryOperator | BooleanOperator | DotOperator) ~ Term ~ (PEEK ~ Term)* ~ DROP }
 UnaryExpr = { UnaryOperator ~ Expr }
 Term = { Word | IdentifierOrFunctionCall | ("(" ~ Expr ~ ")") | Deref }
 BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
 UnaryOperator = { "~" | "-" | "!" }
-IdentifierOrFunctionCall = { Identifier ~ FunctionArgs? }
+DotOperator = { "." }
+IdentifierOrFunctionCall = { LValue ~ FunctionArgs? }
 FunctionArgs = { "(" ~ Args? ~ ")" }
-Deref = { "*" ~ Identifier ~ ("[" ~ Expr ~ "]")? }
+Deref = { "*" ~ LValue }
 
 BooleanExpr = { BinaryBooleanExpr | UnaryBooleanExpr | ChainBooleanExpr | AtomicBooleanExpr }
-BinaryBooleanExpr = { Term ~ Index? ~ BooleanOperator ~ Term ~ Index? }
+BinaryBooleanExpr = { Term ~ BooleanOperator ~ Term }
 UnaryBooleanExpr = { "!" ~ AtomicBooleanExpr }
 ChainBooleanExpr = { AtomicBooleanExpr ~ ChainBooleanOperator ~ AtomicBooleanExpr }
 AtomicBooleanExpr = { BooleanLiteral | Identifier | ( "(" ~ BooleanExpr ~ ")" ) }
@@ -122,10 +125,16 @@ BooleanOperator = { "<=" | ">=" | "<" | ">" | "==" | "!=" }
 ChainBooleanOperator = { "&&" | "||" }
 
 TypedIdentifier = { Type ~ Identifier }
-Type = { TypeAlloc? ~ TypePtr? }
-TypeAlloc = { "reg" | "stw" | "stb" }
+Type = { TypeStruct | TypeBase }
+TypeStruct = { "st:" ~ "&"* ~ Identifier }
+TypeBase = { TypeAlloc? ~ TypePtr? }
+TypeAlloc = { "reg" | "stw" | "stb"  }
 TypePtr = { TypePtrRef ~ TypePtrName }
 TypePtrRef = { "&"+ }
 TypePtrName = { "word" | "byte" | "w" | "b" }
+
+GTypePtr = { GTypePtrRef ~ GTypePtrName }
+GTypePtrRef = { "&"+ }
+GTypePtrName = { "word" | "byte" | "w" | "b" | Identifier }
 
 Keyword = @{ ("reg" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }

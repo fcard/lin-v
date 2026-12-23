@@ -66,10 +66,15 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         saved.stack_last = n + z;
       }
 
-      Statement::LetTempArray(p, Type::Stack(GlobalType::Struct(name,_)), size) => {
+      Statement::LetTempArray(p, Type::Stack(GlobalType::Struct(name,k)), size) => {
         let n;
         let s = *size as usize;
-        let z = saved.structs.get(&name).unwrap().size;
+        let z;
+        if *k == 0 {
+          z = saved.structs.get(&name).unwrap().size;
+        } else {
+          z = 4
+        }
         if saved.stack_last % 4 == 0 {
           n = saved.stack_last;
         } else {

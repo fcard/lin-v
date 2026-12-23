@@ -20,7 +20,7 @@ pub fn find_struct_sizes(top: &mut Top) {
         GlobalType::Unknown => unreachable!(),
       };
       if s != 1 && offset % 4 != 0 {
-        offset = offset + (4 - (offset % 4));
+        offset += 4 - (offset % 4);
       }
       f.offset = offset;
       offset += s as i16;
@@ -55,7 +55,7 @@ fn find_struct_size_single(top: &Top, name: &Symbol, mut m: HashSet<Symbol>, sz:
         GlobalType::Unknown => unreachable!(),
       }
       if s != 1 && size % 4 != 0 {
-        size += size + (4 - (size % 4));
+        size += 4 - (size % 4);
       }
       size += s;
     }

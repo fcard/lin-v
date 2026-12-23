@@ -159,6 +159,7 @@ pub enum Expr {
   Word(Word),
   Byte(Byte),
   Malloc(Box<Expr>),
+  SizeOf(GlobalType),
   Call(Box<LValue>, Vec<Expr>),
   Index(Box<Expr>, Box<Expr>),
   Loc(SymLoc),

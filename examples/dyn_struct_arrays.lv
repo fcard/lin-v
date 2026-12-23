@@ -1,0 +1,17 @@
+struct Point
+  word x
+  word y
+end
+
+function main
+  let stw n = 10
+  let stw &Point dyn_array = @malloc(n*@sizeof(Point))
+  for i from 0 to 9
+    dyn_array[i].x = 10*i
+    dyn_array[i].y = 100*i
+  end
+  for i from 0 to 9
+    @println(dyn_array[i].x)
+    @println(dyn_array[i].y)
+  end
+end

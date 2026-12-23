@@ -778,6 +778,11 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
       return (stmt, n);
     }
 
+    Expr::SizeOf(gtype) => {
+      let stmt = vec![f(Expr::Word(Word::Unsigned(gtype.size(&ts.st) as u32)))];
+      return (stmt, sn);
+    }
+
     Expr::Call(fname, args) => {
       let (mut stmt, n) = simplify_body(vec![Statement::Call(fname, args)], ts, sn);
       stmt.push(f(Expr::Ret(0)));
@@ -960,7 +965,7 @@ fn simplify_expr_with_lvalue(lvalue: LValue, ast: Expr, ts: &mut Types, sn: usiz
             Statement::LetTemp(refsym, Type::Reg(gt)),
             Statement::AssignmentLoc(refloc, Expr::RefLocIndex(symloc, index)),
           ];
-          let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(refloc, ff.offset, ff.gtype, ast, ts, sn);
+          let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(refloc, ff.offset, ff.gtype, ast, ts, sn+1);
           p.append(&mut expr_stmt);
           p.push(Statement::Unlet(refsym));
           return (symloc, p, n);
@@ -997,7 +1002,7 @@ fn simplify_simple_index(ast: Expr, ts: &mut Types) -> Option<SimpleIndex> {
       return Some(simple_index);
     }
     Expr::Loc(iloc) => {
-      return Some(SimpleIndex::Loc(iloc));
+      return Some(SimpleIndex::Loc(addtype(iloc,ts)));
     }
     Expr::LValue(li) => {
       if let Some((iloc, Option::None)) = simplify_simple_lvalue(*li, ts) {

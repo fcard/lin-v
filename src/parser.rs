@@ -82,14 +82,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
         while !xs.is_empty() {
           let type_pair = xs.next().unwrap();
           let type_str = type_pair.as_str();
-          let without_ref = type_str.strip_prefix("&").unwrap_or(type_str);
-          let refcount = type_str.len() - without_ref.len();
-          let gtype = match without_ref {
-            "word" => GlobalType::Word(refcount),
-            "byte" => GlobalType::Byte(refcount),
-            "string" => GlobalType::String(refcount),
-            typ => GlobalType::Struct(get_symbol(String::from(typ), ps), refcount),
-          };
+          let gtype = parse_type(type_str, ps);
           let fname = get_next_symbol!(xs);
           fields.insert(fname, Field { gtype, offset: 0 });
           field_order.push(fname);
@@ -151,7 +144,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
               "w" | "word" => GlobalType::Word(refcnt),
               "b" | "byte" => GlobalType::Byte(refcnt),
               "s" | "string" => GlobalType::String(refcnt),
-              _ => unreachable!()
+              sname => GlobalType::Struct(get_symbol(String::from(sname), ps), refcnt)
             }
           }
         };
@@ -580,10 +573,6 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
       }
       return Expr::Array(array);
     }
-    Rule::Malloc => {
-      let size = build_ast_from_expr(expair.into_inner().next().unwrap().into_inner(), ps);
-      return Expr::Malloc(Box::new(size));
-    }
     _ => unreachable!()
   }
 }
@@ -625,6 +614,14 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
     Rule::Deref => {
       let expr = build_ast_from_expr(expair.into_inner(), ps);
       return Expr::Index(Box::new(expr), Box::new(Expr::Word(Word::Unsigned(0))));
+    }
+    Rule::Malloc => {
+      let size = build_ast_from_expr(expair.into_inner().next().unwrap().into_inner(), ps);
+      return Expr::Malloc(Box::new(size));
+    }
+    Rule::SizeOf => {
+      let gtype = parse_type(expair.into_inner().as_str(), ps);
+      return Expr::SizeOf(gtype);
     }
     _ => panic!("{:?}", expair.as_rule()) //unreachable!()
   }
@@ -668,14 +665,7 @@ fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Ty
 
         let reftype;
         if allowptr && let Some(rf) = r {
-          let mut rfi = rf.into_inner();
-          let refcount = rfi.next().unwrap().as_str().len();
-          reftype = match rfi.next().unwrap().as_str() {
-            "word" | "w" => GlobalType::Word(refcount),
-            "byte" | "b" => GlobalType::Byte(refcount),
-            "str"  | "s" => GlobalType::String(refcount),
-            _ => unreachable!()
-          };
+          reftype = parse_type(rf.as_str(), ps);
         } else {
           reftype = GlobalType::Word(0);
         }
@@ -826,4 +816,15 @@ fn shift_lvalue_recursion(left: LValue, right: LValue) -> LValue {
   }
 }
 
+fn parse_type(type_str: &str, ps: &mut ParseState) -> GlobalType {
+  let without_ref = type_str.strip_prefix("&").unwrap_or(type_str);
+  let refcount = type_str.len() - without_ref.len();
+  let gtype = match without_ref {
+    "word" => GlobalType::Word(refcount),
+    "byte" => GlobalType::Byte(refcount),
+    "string" => GlobalType::String(refcount),
+    typ => GlobalType::Struct(get_symbol(String::from(typ), ps), refcount),
+  };
+  return gtype;
+}
 

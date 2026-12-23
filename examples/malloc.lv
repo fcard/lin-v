@@ -1,6 +1,6 @@
 function main
   let stw n = 10
-  let stw &word dyn_array = @malloc(4*n)
+  let stw &word dyn_array = @malloc(n*@sizeof(word))
   for i from 0 to 9
     dyn_array[i] = 10*i
   end

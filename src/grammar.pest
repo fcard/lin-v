@@ -100,16 +100,17 @@ SystemCall = { "@" ~ Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 
-Expr = { StartsWithTerm | RefExpr | UnaryExpr | LValue | BooleanExpr | ArrayExpr | Malloc }
+Expr = { StartsWithTerm | RefExpr | UnaryExpr | LValue | BooleanExpr | ArrayExpr }
 ArrayExpr = { ShortArrayExpr | LongArrayExpr }
 ShortArrayExpr = { "[[" ~ Expr ~ ";" ~ Word ~ "]]" }
 LongArrayExpr =  { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }
 Malloc = { "@malloc" ~ "(" ~ Expr ~ ")" }
+SizeOf = { "@sizeof" ~ "(" ~ STypePtr ~ ")" }
 StartsWithTerm = { Term ~ BinaryExpr? }
 RefExpr = { "&" ~ LValue }
 BinaryExpr = { PUSH(ChainBooleanOperator | BinaryOperator | BooleanOperator | DotOperator) ~ Term ~ (PEEK ~ Term)* ~ DROP }
 UnaryExpr = { UnaryOperator ~ Expr }
-Term = { Word | IdentifierOrFunctionCall | ("(" ~ Expr ~ ")") | Deref }
+Term = { Word | IdentifierOrFunctionCall | ("(" ~ Expr ~ ")") | Deref | Malloc | SizeOf }
 BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
 UnaryOperator = { "~" | "-" | "!" }
 DotOperator = { "." }
@@ -133,10 +134,15 @@ TypeBase = { TypeAlloc? ~ TypePtr? }
 TypeAlloc = { "reg" | "stw" | "stb"  }
 TypePtr = { TypePtrRef ~ TypePtrName }
 TypePtrRef = { "&"+ }
-TypePtrName = { "word" | "byte" | "w" | "b" }
+TypePtrName = { "word" | "byte" | "w" | "b" | Identifier }
 
 GTypePtr = { GTypePtrRef ~ GTypePtrName }
 GTypePtrRef = { "&"+ }
 GTypePtrName = { "word" | "byte" | "w" | "b" | Identifier }
+
+STypePtr = { STypePtrRef ~ STypePtrName }
+STypePtrRef = { "&"* }
+STypePtrName = { "word" | "byte" | "w" | "b" | Identifier }
+
 
 Keyword = @{ ("reg" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }

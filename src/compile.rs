@@ -1103,6 +1103,8 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           panic!("cannot index non-pointer");
         }
 
+        let sza = at.size(&ls.structs) as i16;
+
         match nx {
           Var::LocalReg(rd,_) => {
             if let Value::Immediate(imm) = vix {
@@ -1111,23 +1113,48 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
             } else if vax.requires_register_to_load() && vix.requires_register_to_load() {
               ls.with_register(&mut result, |r,rt| {
-                let ra = vax.into_register(Some(rd), r);
+                let ra;
                 let ri = vix.into_register(Some(rt), r);
-                if at.is_byte_pointer() {
+                if sza == 1 {
+                  ra = vax.into_register(Some(rd), r);
                   r.push(Instruction::Add(rd, ra, ri));
-                } else {
+                } else if sza == 4 {
                   r.push(Instruction::SLLI(rt, ri, 2));
+                  ra = vax.into_register(Some(rd), r);
+                  r.push(Instruction::Add(rd, ra, rt));
+                } else if sza == 8 {
+                  r.push(Instruction::SLLI(rt, ri, 3));
+                  ra = vax.into_register(Some(rd), r);
+                  r.push(Instruction::Add(rd, ra, rt));
+                } else {
+                  r.push(Instruction::AddI(rd, Register::Zero, sza));
+                  r.push(Instruction::Mul(rt, ri, rd));
+                  ra = vax.into_register(Some(rd), r);
                   r.push(Instruction::Add(rd, ra, rt));
                 }
               });
             } else {
-              let ra = vax.into_register(Some(rd), &mut result);
-              let ri = vix.into_register(Some(rd), &mut result);
-              result.push(Instruction::Add(rd, ra, ri));
-              if !at.is_byte_pointer() {
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::Add(rd, rd, ri));
-                result.push(Instruction::Add(rd, rd, ri));
+              if sza > 4 {
+                ls.with_register(&mut result, |r,rt| {
+                  let ra = vax.into_register(Some(rd), r);
+                  let ri = vix.into_register(Some(rd), r);
+                  if sza == 8 {
+                    r.push(Instruction::SLLI(rt, ri, 3));
+                  } else {
+                    r.push(Instruction::AddI(rt, Register::Zero, sza));
+                    r.push(Instruction::Mul(rt, rt, rd));
+                  }
+                  r.push(Instruction::Add(rd, ra, rt));
+                });
+              } else {
+                let ra = vax.into_register(Some(rd), &mut result);
+                let ri = vix.into_register(Some(rd), &mut result);
+                result.push(Instruction::Add(rd, ra, ri));
+                if sza == 4 {
+                  result.push(Instruction::Add(rd, rd, ri));
+                  result.push(Instruction::Add(rd, rd, ri));
+                  result.push(Instruction::Add(rd, rd, ri));
+                }
               }
             }
           }

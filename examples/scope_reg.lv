@@ -1,0 +1,9 @@
+function main
+  let reg x = 10
+  if true
+    let reg x = 20
+    @println(x)
+  end
+  @println(x)
+end
+

@@ -793,6 +793,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           GlobalType::Byte(d) => GlobalType::Byte(d+1),
           GlobalType::String(d) => GlobalType::String(d+1),
           GlobalType::Struct(name,d) => GlobalType::Struct(name,d+1),
+          GlobalType::Closure(name,d) => GlobalType::Closure(name,d+1),
           GlobalType::Unknown => panic!("unknown type"),
         };
         ls.variables.insert(name, Var::LocalStack(n as i16, gtp));
@@ -1571,37 +1572,65 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         result.push(Instruction::JAL(Zero, ls.end_label));
       }
 
+      Statement::CallLoc(sf @ SymLoc(name,GlobalType::Closure(_,_),offset), args) => {
+        use Register::*;
+        let func = ls.variables.get(&name).cloned().unwrap();
+        let mut areg = vec![A7, A6, A5, A4, A3, A2, A1];
+        let mut itargs = args.into_iter();
+        let vf = Value::Var(sf, func);
+        let rf = vf.into_register(Some(A0), &mut result);
+        result.push(Instruction::LW(A0, rf, 4));
+        while let Some(value) = itargs.next() {
+          let sym = Symbol(ls.symbol_n);
+          ls.symbol_n += 1;
+          let ax = areg.pop().unwrap();
+          ls.variables.insert(sym, Var::LocalReg(ax,GlobalType::Word(0)));
+          let aloc = SymLoc(sym, GlobalType::Word(0), 0);
+          let (a, n) = lower_body(ls.clone(), vec![Statement::AssignmentLoc(aloc, value)]);
+          result.append(a);
+        }
+        match func {
+          Var::LocalReg(reg,_) => {
+            result.push(Instruction::LW(T0, reg, 0));
+            result.push(Instruction::JALR(Register::RA, T0, 0));
+          }
+          Var::LocalStack(s,t) => {
+            if t.is_byte_type() {
+              result.push(Instruction::LB(Register::T0, Register::SP, s));
+            } else {
+              result.push(Instruction::LW(Register::T0, Register::SP, s));
+            }
+            result.push(Instruction::LW(T0, T0, 0));
+            result.push(Instruction::JALR(Register::RA, Register::T0, 0));
+          }
+          Var::Global(_) => {
+            result.push(Instruction::LA(Register::T0, name, 0));
+            result.push(Instruction::LW(Register::T0, Register::T0, 0));
+            result.push(Instruction::LW(Register::T0, Register::T0, 0));
+            result.push(Instruction::JALR(Register::RA, Register::T0, 0));
+          }
+          fx @ Var::Const(_, ft) => {
+            let rf = Value::Var(SymLoc(name, ft, 0), fx).into_register(Some(Register::T0), &mut result);
+            result.push(Instruction::LW(Register::T0, Register::T0, 0));
+            result.push(Instruction::JALR(Register::RA, Register::T0, 0));
+          }
+          Var::Function(_) => {panic!("cannot be a function and a closure at the same time")}
+        }
+      }
+
       Statement::CallLoc(SymLoc(name,t,offset), args) => {
         use Register::*;
         let func = ls.variables.get(&name).cloned().unwrap();
         let mut areg = vec![A7, A6, A5, A4, A3, A2, A1, A0];
         let mut itargs = args.into_iter();
-        while let Some(Expr::Loc(SymLoc(p,t,po))) = itargs.next() {
+        while let Some(value) = itargs.next() {
+          let sym = Symbol(ls.symbol_n);
+          ls.symbol_n += 1;
           let ax = areg.pop().unwrap();
-          match ls.variables.get(&p).cloned().unwrap() {
-            Var::LocalReg(reg,_) => {
-              result.push(Instruction::Add(ax, reg, Register::Zero));
-            }
-            Var::Global(_) => {
-              result.push(Instruction::LA(ax, p, po));
-              if t.ptr_depth() == 0 {
-                result.push(Instruction::lx(t, ax, ax, 0));
-              }
-            }
-            Var::LocalStack(s,_) => {
-              if t.is_byte_type() {
-                result.push(Instruction::LB(ax, Register::SP, s+po));
-              } else {
-                result.push(Instruction::LW(ax, Register::SP, s+po));
-              }
-            }
-            px @ (Var::Const(_,_) | Var::Function(_)) => {
-              Value::Var(SymLoc(p,t,po), px).into_register(Some(ax), &mut result);
-            }
-            _ => {
-              panic!("cannot compile with generic pointer expression at this moment");
-            }
-          }
+          ls.variables.insert(sym, Var::LocalReg(ax,GlobalType::Word(0)));
+          let aloc = SymLoc(sym, GlobalType::Word(0), 0);
+          let (mut a, n) = lower_body(ls.clone(), vec![Statement::AssignmentLoc(aloc, value)]);
+          result.append(a);
         }
         match func {
           Var::Function(label) => {
@@ -1634,32 +1663,14 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         use Register::*;
         let mut areg = vec![A6, A5, A4, A3, A2, A1, A0];
         let mut itargs = args.into_iter();
-        while let Some(Expr::Loc(SymLoc(p,t,po))) = itargs.next() {
+        while let Some(value) = itargs.next() {
+          let sym = Symbol(ls.symbol_n);
+          ls.symbol_n += 1;
           let ax = areg.pop().unwrap();
-          match ls.variables.get(&p).cloned().unwrap() {
-            Var::LocalReg(reg,_) => {
-              result.push(Instruction::Add(ax, reg, Register::Zero));
-            }
-            Var::Global(_) => {
-              result.push(Instruction::LA(ax, p, po));
-              if t.ptr_depth() == 0 {
-                result.push(Instruction::lx(t, ax, ax, 0));
-              }
-            }
-            Var::LocalStack(s,_) => {
-              if t.is_byte_type() {
-                result.push(Instruction::LB(ax, Register::SP, s+po));
-              } else {
-                result.push(Instruction::LW(ax, Register::SP, s+po));
-              }
-            }
-            px @ Var::Const(_,_) => {
-              Value::Var(SymLoc(p,t,po), px).into_register(Some(ax), &mut result);
-            }
-            _ => {
-              panic!("cannot compile with generic pointer expression at this moment");
-            }
-          }
+          ls.variables.insert(sym, Var::LocalReg(ax,GlobalType::Word(0)));
+          let aloc = SymLoc(sym, GlobalType::Word(0), 0);
+          let (mut a, n) = lower_body(ls.clone(), vec![Statement::AssignmentLoc(aloc, value)]);
+          result.append(a);
         }
         match name {
           SystemFunction::Print => {
@@ -1690,6 +1701,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
       Statement::Goto(p) => {
         result.push(Instruction::JAL(Register::Zero, p));
       }
+      Statement::Meta(_) => {}
       ex => {
         panic!("lowering failed: {:?}", ex);
       }

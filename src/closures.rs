@@ -1,0 +1,341 @@
+use crate::ast::*;
+use std::collections::{HashSet, HashMap};
+
+pub struct ClosureDef {
+  name: Symbol,
+  selv: Symbol,
+  args: Vec<TypedSymbol>,
+  captured: HashSet<Symbol>,
+  body: Expr
+}
+
+struct ClsState {
+  locals: HashMap<Symbol, Type>,
+  globals: HashSet<Symbol>,
+  closures: HashMap<Symbol, ClosureDef>,
+  functions: Vec<Function>,
+  structs: Vec<StructDef>,
+}
+
+pub fn parse_closure(name: Symbol, selv: Symbol, params: Vec<TypedSymbol>, body: Expr) -> ClosureDef {
+  let mut captured = HashSet::new();
+  let mut locals = HashSet::new();
+  for TypedSymbol(_,name) in &params {
+    locals.insert(*name);
+  }
+  parse_closure_from_expr(body.clone(), &mut locals, &mut captured);
+  return ClosureDef {
+    name,
+    selv,
+    args: params,
+    captured: captured,
+    body,
+  };
+}
+
+fn parse_closure_from_expr(ast: Expr, locals: &mut HashSet<Symbol>, captured: &mut HashSet<Symbol>) {
+  match ast {
+    Expr::Binary(left, op, right) => {
+      parse_closure_from_expr(*left, locals, captured);
+      parse_closure_from_expr(*right, locals, captured);
+    }
+    Expr::Unary(op, rhs) => {
+      parse_closure_from_expr(*rhs, locals, captured);
+    }
+    Expr::Boolean(bexpr) => {
+      parse_closure_from_boolean_expr(bexpr, locals, captured);
+    }
+    Expr::LValue(lv) => {
+      parse_closure_from_lvalue(*lv, locals, captured);
+    }
+    Expr::Array(array) => {
+      for element in array {
+        parse_closure_from_expr(element, locals, captured);
+      }
+    }
+    Expr::Malloc(expr) => {
+      parse_closure_from_expr(*expr, locals, captured);
+    }
+    Expr::Call(name, args) => {
+      parse_closure_from_lvalue(*name, locals, captured);
+      for arg in args {
+        parse_closure_from_expr(arg, locals, captured);
+      }
+    }
+    Expr::Index(array, index) => {
+      parse_closure_from_expr(*array, locals, captured);
+      parse_closure_from_expr(*index, locals, captured);
+    }
+    Expr::Loc(SymLoc(name,_,_)) => {
+      if !locals.contains(&name) {
+        captured.insert(name);
+      }
+    }
+    Expr::LocIndex(SymLoc(name,_,_), SimpleIndex::Loc(SymLoc(index,_,_))) => {
+      if !locals.contains(&name) {
+        captured.insert(name);
+      }
+      if !locals.contains(&index) {
+        captured.insert(index);
+      }
+    }
+    Expr::LocIndex(SymLoc(name,_,_), _) => {
+      if !locals.contains(&name) {
+        captured.insert(name);
+      }
+    }
+    Expr::Reference(lv) => {
+      parse_closure_from_lvalue(*lv, locals, captured);
+    }
+    Expr::RefIndex(lv,index) => {
+      parse_closure_from_lvalue(*lv, locals, captured);
+      parse_closure_from_expr(*index, locals, captured);
+    }
+    _ => {}
+  }
+}
+
+fn parse_closure_from_boolean_expr(ast: BooleanExpr, locals: &mut HashSet<Symbol>, captured: &mut HashSet<Symbol>) {
+  match ast {
+    BooleanExpr::Loc(SymLoc(name,_,_)) => {
+      if !locals.contains(&name) {
+        captured.insert(name);
+      }
+    }
+    BooleanExpr::Comparison(lhs, op, rhs) => {
+      parse_closure_from_expr(*lhs, locals, captured);
+      parse_closure_from_expr(*rhs, locals, captured);
+    }
+    BooleanExpr::Chain(lhs, op, rhs) => {
+      parse_closure_from_boolean_expr(*lhs, locals, captured);
+      parse_closure_from_boolean_expr(*rhs, locals, captured);
+    }
+    BooleanExpr::Not(bexpr) => {
+      parse_closure_from_boolean_expr(*bexpr, locals, captured);
+    }
+    _ => {}
+  }
+}
+
+fn parse_closure_from_lvalue(ast: LValue, locals: &mut HashSet<Symbol>, captured: &mut HashSet<Symbol>) {
+  match ast {
+    LValue::Sym(name) => {
+      if !locals.contains(&name) {
+        captured.insert(name);
+      }
+    }
+    LValue::Index(ll, index) => {
+      parse_closure_from_expr(index, locals, captured);
+      parse_closure_from_lvalue(*ll, locals, captured);
+    }
+    LValue::Dot(ll, _) => {
+      parse_closure_from_lvalue(*ll, locals, captured);
+    }
+    _ => {}
+  }
+}
+
+pub fn integrate_closures(top: &mut Top, closures: HashMap<Symbol, ClosureDef>) {
+  let mut globals = HashSet::new();
+  for global in &top.data {
+    globals.insert(global.name);
+  }
+  for global in &top.consts {
+    globals.insert(global.name);
+  }
+  let mut cls = ClsState {
+    globals,
+    closures,
+    locals: HashMap::new(),
+    functions: Vec::new(),
+    structs: Vec::new(),
+  };
+  for function in &top.text {
+    cls.locals = HashMap::new();
+    for TypedSymbol(t,n) in &function.args {
+      cls.locals.insert(*n, *t);
+    }
+    integrate_closures_from_body(&function.body, &mut cls);
+  }
+  for st in cls.structs {
+    top.structs.insert(st.name, st);
+  }
+  for func in cls.functions {
+    top.text.push(func);
+  }
+}
+
+fn integrate_closures_from_body(body: &Vec<Statement>, cls: &mut ClsState) {
+  for stmt in body {
+    match stmt {
+      Statement::If(cond, then, elsc) => {
+        integrate_closures_from_boolean_expr(&cond, cls);
+        integrate_closures_from_body(&then, cls);
+        integrate_closures_from_body(&elsc, cls);
+      }
+      Statement::While(cond, body) => {
+        integrate_closures_from_boolean_expr(&cond, cls);
+        integrate_closures_from_body(&body, cls);
+      }
+      Statement::ForInt(name, from, to, body) => {
+        integrate_closures_from_expr(&from, cls);
+        integrate_closures_from_expr(&to, cls);
+        cls.locals.insert(*name, Type::Reg(GlobalType::Word(0))); 
+        integrate_closures_from_body(&body, cls);
+        cls.locals.remove(&name); 
+      }
+      Statement::Let(name, Expr::Closure(cname)) => {
+        make_closure_structures(*cname, cls);
+        cls.locals.insert(name.1, name.0);
+      }
+      Statement::Let(name, _) => {
+        cls.locals.insert(name.1, name.0);
+      }
+      Statement::LetBlock(name, Expr::Closure(cname), body) => {
+        make_closure_structures(*cname, cls);
+        cls.locals.insert(name.1, name.0);
+        integrate_closures_from_body(&body, cls);
+        cls.locals.remove(&name.1); 
+      }
+      Statement::LetBlock(name, _, body) => {
+        cls.locals.insert(name.1, name.0);
+        integrate_closures_from_body(&body, cls);
+        cls.locals.remove(&name.1); 
+      }
+      Statement::LetArray(name, t, _) => {
+        cls.locals.insert(name.1, name.0.sref());
+      }
+      Statement::LetBlockArray(name, _, _, body) => {
+        cls.locals.insert(name.1, name.0.sref());
+        integrate_closures_from_body(&body, cls);
+      }
+      Statement::LetTemp(name, t) => {
+        cls.locals.insert(*name, *t);
+      }
+      Statement::LetTempArray(name, t, _) => {
+        cls.locals.insert(*name, t.sref());
+      }
+      Statement::Unlet(name) => {
+        cls.locals.remove(&name); 
+      }
+      Statement::Return(values) => {
+        for value in values {
+          integrate_closures_from_expr(value, cls);
+        }
+      }
+      Statement::Call(name, args) => {
+        for arg in args {
+          integrate_closures_from_expr(arg, cls);
+        }
+      }
+      Statement::System(_, args) => {
+        for arg in args {
+          integrate_closures_from_expr(arg, cls);
+        }
+      }
+      Statement::Assignment(_, _, Expr::Closure(name)) |
+      Statement::ArrayAssignment(_, _, _, Expr::Closure(name)) |
+      Statement::DerefArrayAssignment(_, _, _, Expr::Closure(name)) => {
+        make_closure_structures(*name, cls);
+      }
+      _ => {}
+    }
+  }
+}
+
+fn make_closure_structures(name: Symbol, cls: &mut ClsState) {
+  let mut c = cls.closures.get_mut(&name).unwrap();
+  let mut args = c.args.clone();
+  let mut body = Vec::new();
+  let mut fields = HashMap::new();
+  let mut field_order = Vec::new();
+  args.insert(0, TypedSymbol(Type::Reg(GlobalType::Struct(name, 1)), c.selv));
+  for capsym in &c.captured {
+    if let Some(t) = cls.locals.get(capsym) {
+      field_order.push(*capsym);
+      fields.insert(*capsym, Field { gtype: t.global_type(), offset: 0 });
+      let getfield = Expr::LValue(Box::new(LValue::Dot(Box::new(LValue::Sym(c.selv)), *capsym)));
+      body.push(Statement::Let(TypedSymbol(*t,*capsym), getfield));
+    }
+  }
+  body.push(Statement::Return(vec![c.body.clone()]));
+  cls.functions.push(Function { name, args, body, saved: HashMap::new(), stack: HashMap::new(), stack_size: 0 });
+  cls.structs.push(StructDef { name, fields, field_order, size: 0 });
+}
+
+fn integrate_closures_from_expr(ast: &Expr, cls: &mut ClsState) {
+  match ast {
+    Expr::Binary(left, op, right) => {
+      integrate_closures_from_expr(&*left, cls);
+      integrate_closures_from_expr(&*right, cls);
+    }
+    Expr::Unary(op, rhs) => {
+      integrate_closures_from_expr(&*rhs, cls);
+    }
+    Expr::Boolean(bexpr) => {
+      integrate_closures_from_boolean_expr(bexpr, cls);
+    }
+    Expr::LValue(lv) => {
+      integrate_closures_from_lvalue(&*lv, cls);
+    }
+    Expr::Array(array) => {
+      for element in array {
+        integrate_closures_from_expr(element, cls);
+      }
+    }
+    Expr::Closure(name) => {
+      make_closure_structures(*name, cls);
+    }
+    Expr::Malloc(expr) => {
+      integrate_closures_from_expr(&*expr, cls);
+    }
+    Expr::Call(name, args) => {
+      integrate_closures_from_lvalue(name, cls);
+      for arg in args {
+        integrate_closures_from_expr(arg, cls);
+      }
+    }
+    Expr::Index(array, index) => {
+      integrate_closures_from_expr(&*array, cls);
+      integrate_closures_from_expr(&*index, cls);
+    }
+    Expr::Reference(lv) => {
+      integrate_closures_from_lvalue(&*lv, cls);
+    }
+    Expr::RefIndex(lv,index) => {
+      integrate_closures_from_lvalue(&*lv, cls);
+      integrate_closures_from_expr(&*index, cls);
+    }
+    _ => {}
+  }
+}
+
+fn integrate_closures_from_boolean_expr(ast: &BooleanExpr, cls: &mut ClsState) {
+  match ast {
+    BooleanExpr::Comparison(lhs, op, rhs) => {
+      integrate_closures_from_expr(&*lhs, cls);
+      integrate_closures_from_expr(&*rhs, cls);
+    }
+    BooleanExpr::Chain(lhs, op, rhs) => {
+      integrate_closures_from_boolean_expr(&*lhs, cls);
+      integrate_closures_from_boolean_expr(&*rhs, cls);
+    }
+    BooleanExpr::Not(bexpr) => {
+      integrate_closures_from_boolean_expr(&bexpr, cls);
+    }
+    _ => {}
+  }
+}
+
+fn integrate_closures_from_lvalue(ast: &LValue, cls: &mut ClsState) {
+  match ast {
+    LValue::Index(ll, index) => {
+      integrate_closures_from_expr(index, cls);
+      integrate_closures_from_lvalue(&*ll, cls);
+    }
+    LValue::Dot(ll, _) => {
+      integrate_closures_from_lvalue(&*ll, cls);
+    }
+    _ => {}
+  }
+}

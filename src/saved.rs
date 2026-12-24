@@ -1,5 +1,5 @@
 use crate::ast::*;
-use std::collections::HashMap;
+use std::collections::{HashMap,HashSet};
 
 fn ELOC(p: Symbol) -> Expr {
   Expr::Loc(SymLoc(p, GlobalType::Word(0), 0))
@@ -18,7 +18,9 @@ struct SavedMap {
   saved: HashMap<Symbol,bool>,
   stack_vals: HashMap<Symbol, usize>,
   stack_last: usize,
+  labels: HashMap<Symbol, HashSet<Symbol>>,
   structs: HashMap<Symbol, StructDef>,
+  in_loop: usize,
 }
 
 pub fn find_saved(ast: &mut Top) {
@@ -29,7 +31,9 @@ pub fn find_saved(ast: &mut Top) {
       saved: HashMap::new(),
       stack_vals: HashMap::new(),
       stack_last: 0,
+      labels: HashMap::new(),
       structs: ast.structs.clone(),
+      in_loop: 0,
     };
     find_saved_in_function(function, &mut saved);
     function.saved = saved.saved;
@@ -49,6 +53,12 @@ fn find_saved_in_function(ast: &Function, saved: &mut SavedMap) {
 fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) {
   for stmt in ast {
     match stmt {
+      Statement::Meta(Meta::StartLoop) => {
+        saved.in_loop += 1;
+      }
+      Statement::Meta(Meta::EndLoop) => {
+        saved.in_loop -= 1;
+      }
       Statement::LetTemp(p, Type::Stack(GlobalType::Struct(name,k))) => {
         let n;
         let z;
@@ -112,7 +122,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         }
       }
 
-      Statement::LetTemp(p, Type::Stack(GlobalType::Word(_))) => {
+      Statement::LetTemp(p, Type::Stack(GlobalType::Word(_) | GlobalType::Closure(_,_))) => {
         let n;
         if saved.stack_last % 4 == 0 {
           n = saved.stack_last;
@@ -148,6 +158,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
           saved.map.insert(*p, vec![sip]);
         }
       }
+
       Statement::Unlet(p) => {
         if let Some(si) = saved.map.get_mut(&p) {
           if let Some(dp) = si.last() {
@@ -157,10 +168,47 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
           }
         }
       }
+
+      Statement::Label(label) => {
+        saved.labels.insert(*label, HashSet::new());
+      }
+
+      Statement::Goto(label) => {
+        if let Some(since) = saved.labels.get(&label).cloned() {
+          for name in since {
+            find_saved_in_expr(&ELOC(name), saved);
+          }
+        }
+      }
+
       Statement::If(cond, body, elsc) => {
         find_saved_in_boolean_expr(&cond, saved);
         find_saved_in_body(&body, saved, depth+1);
         find_saved_in_body(&elsc, saved, depth+1);
+      }
+
+      Statement::CallLoc(sl @ SymLoc(name, GlobalType::Closure(_,_), _), params) => {
+        find_saved_in_param(&Expr::Loc(*sl), saved);
+        for param in params {
+          find_saved_in_param(param, saved);
+        }
+        for i in 0..(params.len()+1).min(saved.args.len()) {
+          let arg = saved.args[i];
+          for since in saved.labels.values_mut() {
+            since.insert(arg);
+          }
+          if let Some(si) = saved.map.get_mut(&arg) {
+            let mut sip = si.last_mut().unwrap();
+            sip.marked = true;
+          }
+        }
+        for si in saved.map.values_mut() {
+          if let Some(mut sip) = si.last_mut() {
+            if !sip.param {
+              sip.marked = true;
+            }
+          }
+        }
       }
       Statement::CallLoc(name, params) => {
         for param in params {
@@ -168,6 +216,9 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         }
         for i in 0..params.len().min(saved.args.len()) {
           let arg = saved.args[i];
+          for since in saved.labels.values_mut() {
+            since.insert(arg);
+          }
           if let Some(si) = saved.map.get_mut(&arg) {
             let mut sip = si.last_mut().unwrap();
             sip.marked = true;
@@ -187,6 +238,9 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         }
         for i in 0..params.len().min(saved.args.len()) {
           let arg = saved.args[i];
+          for since in saved.labels.values_mut() {
+            since.insert(arg);
+          }
           if let Some(si) = saved.map.get_mut(&arg) {
             let mut sip = si.last_mut().unwrap();
             sip.marked = true;
@@ -194,7 +248,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         }
       }
       Statement::AssignmentLoc(SymLoc(name,_,_), value) => {
-        if let Some(si) = saved.map.get_mut(&name) {
+        if saved.in_loop == 0 && let Some(si) = saved.map.get_mut(&name) {
           let mut sip = si.last_mut().unwrap();
           sip.marked = false;
         }
@@ -204,6 +258,10 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         find_saved_in_expr(&ELOC(*name), saved);
         find_saved_in_expr(&ELOC(*index), saved);
         find_saved_in_expr(&ELOC(*value), saved);
+      }
+      Statement::AssignmentRefField(SymLoc(name,_,_), _, _, value) => {
+        find_saved_in_expr(&ELOC(*name), saved);
+        find_saved_in_expr(value, saved);
       }
       Statement::ArrayAssignmentLoc(SymLoc(name,_,_), _, SymLoc(value,_,_)) => {
         find_saved_in_expr(&ELOC(*name), saved);
@@ -246,11 +304,15 @@ fn find_saved_in_boolean_expr(b: &BooleanExpr, saved: &mut SavedMap) {
 fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
   match expr {
     Expr::Loc(SymLoc(p,_,_)) => {
+      for since in saved.labels.values_mut() {
+        since.insert(*p);
+      }
       if let Some(si) = saved.map.get_mut(&p) {
-        let mut sip = si.last_mut().unwrap();
-        if sip.marked {
-          let px = sip.param || saved.saved.get(&p).cloned().unwrap_or(false); 
-          saved.saved.insert(*p, px);
+        if let Some(mut sip) = si.last_mut() {
+          if sip.marked {
+            let px = sip.param || saved.saved.get(&p).cloned().unwrap_or(false); 
+            saved.saved.insert(*p, px);
+          }
         }
       }
     }
@@ -261,6 +323,13 @@ fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
     Expr::Unary(op, rhs) => {
       find_saved_in_expr(&rhs, saved);
     }
+    Expr::LocIndex(SymLoc(p,_,_), SimpleIndex::Loc(SymLoc(i,_,_))) => {
+      find_saved_in_expr(&ELOC(*p), saved);
+      find_saved_in_expr(&ELOC(*i), saved);
+    }
+    Expr::LocIndex(SymLoc(p,_,_), _) => {
+      find_saved_in_expr(&ELOC(*p), saved);
+    }
     _ => {}
   }
 }
@@ -268,11 +337,15 @@ fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
 fn find_saved_in_param(expr: &Expr, saved: &mut SavedMap) {
   match expr {
     Expr::Loc(SymLoc(p,_,_)) => {
+      for since in saved.labels.values_mut() {
+        since.insert(*p);
+      }
       if let Some(si) = saved.map.get_mut(&p) {
-        let mut sip = si.last_mut().unwrap();
-        if sip.marked || sip.param {
-          let px = sip.param || saved.saved.get(&p).cloned().unwrap_or(false); 
-          saved.saved.insert(*p, px);
+        if let Some(mut sip) = si.last_mut() {
+          if sip.marked || sip.param {
+            let px = sip.param || saved.saved.get(&p).cloned().unwrap_or(false); 
+            saved.saved.insert(*p, px);
+          }
         }
       }
     }
@@ -282,6 +355,18 @@ fn find_saved_in_param(expr: &Expr, saved: &mut SavedMap) {
     }
     Expr::Unary(op, rhs) => {
       find_saved_in_param(&rhs, saved);
+    }
+    Expr::Ret(n) => {
+      if saved.args.len() <= *n {
+        find_saved_in_param(&Expr::Loc(SymLoc(saved.args[*n], GlobalType::Unknown, 0)), saved);
+      }
+    }
+    Expr::LocIndex(SymLoc(p,_,_), SimpleIndex::Loc(SymLoc(i,_,_))) => {
+      find_saved_in_param(&ELOC(*p), saved);
+      find_saved_in_param(&ELOC(*i), saved);
+    }
+    Expr::LocIndex(SymLoc(p,_,_), _) => {
+      find_saved_in_expr(&ELOC(*p), saved);
     }
     _ => {}
   }

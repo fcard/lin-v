@@ -1,6 +1,7 @@
 use pest::{*, iterators::*, error::*};
 use pest_derive::*;
 use crate::ast::*;
+use crate::closures::*;
 use std::collections::HashMap;
 use std::fs::read_to_string;
 use std::path::{PathBuf, Path};
@@ -22,6 +23,7 @@ fn get_symbol(name: String, ps: &mut ParseState) -> Symbol {
 struct ParseState {
   symbol_map: HashMap<String,usize>,
   define_map: HashMap<usize,Expr>,
+  closures: HashMap<Symbol,ClosureDef>,
   current_path: PathBuf,
 }
 
@@ -29,9 +31,11 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   let cpath = PathBuf::from(path.parent().expect("non-empty path required"));
   let mut symbol_map = HashMap::new();
   let mut define_map = HashMap::new();
-  let mut parse_state = ParseState { symbol_map, define_map, current_path: cpath };
+  let mut closures = HashMap::new();
+  let mut parse_state = ParseState { symbol_map, define_map, closures, current_path: cpath };
   let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new() };
   parse_file(src, &mut top, &mut parse_state);
+  integrate_closures(&mut top, parse_state.closures);
   return Ok((top, parse_state.symbol_map));
 }
 
@@ -137,6 +141,8 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
           "word" => GlobalType::Word(0),
           "byte" => GlobalType::Byte(0),
           "string" => GlobalType::String(0),
+          "function" => GlobalType::Word(1),
+          "closure" => GlobalType::Closure(Symbol(0),0),
           _ => {
             let refstr = ntyp.as_str().strip_prefix("&").unwrap();
             let refcnt = ntyp.as_str().len() - refstr.len();
@@ -144,6 +150,8 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
               "w" | "word" => GlobalType::Word(refcnt),
               "b" | "byte" => GlobalType::Byte(refcnt),
               "s" | "string" => GlobalType::String(refcnt),
+              "f" | "function" => GlobalType::Word(refcnt),
+              "closure" => GlobalType::Closure(Symbol(0), refcnt),
               sname => GlobalType::Struct(get_symbol(String::from(sname), ps), refcnt)
             }
           }
@@ -165,26 +173,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
           match npair.as_rule() {
             Rule::Params => {
               let mut npairs = npair.into_inner();
-              while let Some(ident) = npairs.next() {
-                if ident.as_rule() == Rule::Identifier {
-                  args.push(TypedSymbol(Type::Reg(GlobalType::Word(0)), get_symbol!(ident)));
-                } else if ident.as_str() == "string" {
-                  args.push(TypedSymbol(Type::Reg(GlobalType::String(0)), get_symbol!(npairs.next().unwrap())));
-                } else {
-                  let mut refi = ident.into_inner();
-                  let refcount = refi.next().unwrap().as_str().len();
-                  let reftype = match refi.next().unwrap().as_str() {
-                    "w" | "word" => GlobalType::Word(refcount),
-                    "b" | "byte" => GlobalType::Byte(refcount),
-                    "s" | "string" => GlobalType::String(refcount),
-                    st => {
-                      let stname = get_symbol(String::from(st), ps);
-                      GlobalType::Struct(stname, refcount)
-                    }
-                  };
-                  args.push(TypedSymbol(Type::Reg(reftype), get_symbol!(npairs.next().unwrap())));
-                }
-              }
+              args = parse_params(npairs, ps);
             }
             Rule::Statement => {
               body.push(build_ast_from_statement(npair.into_inner(), ps));
@@ -623,6 +612,20 @@ fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
       let gtype = parse_type(expair.into_inner().as_str(), ps);
       return Expr::SizeOf(gtype);
     }
+    Rule::Closure => {
+      let mut params = Vec::new();
+      let mut inner = expair.into_inner();
+      let mut pair = inner.next().unwrap();
+      if pair.as_rule() == Rule::Params {
+        params = parse_params(pair.into_inner(), ps);
+        pair = inner.next().unwrap();
+      }
+      let expr = build_ast_from_expr(pair.into_inner(), ps);
+      let name = get_symbol(format!("#closure:{}", ps.closures.len()), ps);
+      let selv = get_symbol(format!("#self:closure:{}", ps.closures.len()), ps);
+      ps.closures.insert(name, parse_closure(name, selv, params, expr));
+      return Expr::Closure(name);
+    }
     _ => panic!("{:?}", expair.as_rule()) //unreachable!()
   }
 }
@@ -823,8 +826,36 @@ fn parse_type(type_str: &str, ps: &mut ParseState) -> GlobalType {
     "word" => GlobalType::Word(refcount),
     "byte" => GlobalType::Byte(refcount),
     "string" => GlobalType::String(refcount),
+    "function" => GlobalType::Word(if refcount == 0 {1} else {refcount}),
+    "closure" => GlobalType::Closure(Symbol(0), refcount),
     typ => GlobalType::Struct(get_symbol(String::from(typ), ps), refcount),
   };
   return gtype;
 }
 
+fn parse_params(mut npairs: Pairs<Rule>, ps: &mut ParseState) -> Vec<TypedSymbol> {
+  let mut args = Vec::new();
+  while let Some(ident) = npairs.next() {
+    if ident.as_rule() == Rule::Identifier {
+      args.push(TypedSymbol(Type::Reg(GlobalType::Word(0)), get_symbol(ident.as_str().to_string(), ps)));
+    } else if ident.as_str() == "string" {
+      args.push(TypedSymbol(Type::Reg(GlobalType::String(0)), get_symbol(npairs.next().unwrap().as_str().to_string(), ps)));
+    } else {
+      let mut refi = ident.into_inner();
+      let refcount = refi.next().unwrap().as_str().len();
+      let reftype = match refi.next().unwrap().as_str() {
+        "w" | "word" => GlobalType::Word(refcount),
+        "b" | "byte" => GlobalType::Byte(refcount),
+        "s" | "string" => GlobalType::String(refcount),
+        "f" | "function" => GlobalType::Word(refcount),
+        "closure" => GlobalType::Closure(Symbol(0), refcount),
+        st => {
+          let stname = get_symbol(String::from(st), ps);
+          GlobalType::Struct(stname, refcount)
+        }
+      };
+      args.push(TypedSymbol(Type::Reg(reftype), get_symbol(npairs.next().unwrap().as_str().to_string(), ps)));
+    }
+  }
+  return args;
+}

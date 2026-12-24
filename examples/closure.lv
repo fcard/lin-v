@@ -1,0 +1,36 @@
+function main
+  let &closure p = |x| x + 1
+  let &closure q = multmake(2)
+  let &closure r = local_capture()
+  let &closure m = |x,y| x + y
+  let stw array[5] = [1,2,3,4,5]
+
+  @println(p(1))
+  @println(twice(1,p))
+  @println(q(3))
+  @println(m(1,3))
+  @println(r())
+  @println(reduce(array, 5, 0, m))
+  @println(reduce(array, 5, 1, |x,y| x * y))
+end
+
+function twice(x, &closure f)
+  return f(f(x))
+end
+
+function multmake(x)
+  return |y| x * y
+end
+
+function local_capture
+  let x = 10
+  return || x
+end
+
+function reduce(&word array, size, init, &closure f)
+  let result = init
+  for i from 0 to size-1
+    result = f(result, array[i])
+  end
+  return result
+end

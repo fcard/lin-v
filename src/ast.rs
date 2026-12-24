@@ -1,5 +1,11 @@
 use std::collections::HashMap;
 
+#[derive(Copy, Clone, Debug, PartialEq)]
+pub enum Meta {
+  StartLoop,
+  EndLoop,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Top {
   pub text: Vec<Function>,
@@ -66,6 +72,7 @@ pub enum GlobalType {
   Byte(usize),
   String(usize),
   Struct(Symbol,usize),
+  Closure(Symbol, usize),
   Unknown,
 }
 
@@ -124,6 +131,7 @@ pub enum Statement {
   CallLoc(SymLoc, Vec<Expr>),
   System(SystemFunction, Vec<Expr>),
   Block(Vec<Statement>),
+  Meta(Meta),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -162,6 +170,7 @@ pub enum Expr {
   SizeOf(GlobalType),
   Call(Box<LValue>, Vec<Expr>),
   Index(Box<Expr>, Box<Expr>),
+  Closure(Symbol),
   Loc(SymLoc),
   LocIndex(SymLoc, SimpleIndex),
   Ret(usize),
@@ -254,6 +263,7 @@ impl GlobalType {
       GlobalType::Byte(n) => n,
       GlobalType::String(n) => n + 1,
       GlobalType::Struct(_,n) => n,
+      GlobalType::Closure(_,n) => n,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -264,6 +274,7 @@ impl GlobalType {
       GlobalType::Byte(n) => n == 0,
       GlobalType::String(n) => false,
       GlobalType::Struct(_,_) => false,
+      GlobalType::Closure(_,_) => false,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -274,6 +285,7 @@ impl GlobalType {
       GlobalType::Byte(n) => n == 1,
       GlobalType::String(n) => n == 0,
       GlobalType::Struct(_,_) => false,
+      GlobalType::Closure(_,_) => false,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -285,6 +297,8 @@ impl GlobalType {
       GlobalType::Byte(_) => 4,
       GlobalType::String(_) => 4,
       GlobalType::Struct(name,_) => st.get(&name).unwrap().size,
+      GlobalType::Closure(_,0) => 8,
+      GlobalType::Closure(_,_) => 4,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -295,10 +309,12 @@ impl GlobalType {
       GlobalType::Byte(0) => panic!("cannot deref byte"),
       GlobalType::String(0) => todo!(),
       GlobalType::Struct(name,0) => panic!("cannot deref struct"),
+      GlobalType::Closure(name,0) => panic!("cannot deref closure"),
       GlobalType::Word(n) => GlobalType::Word(n-1),
       GlobalType::Byte(n) => GlobalType::Byte(n-1),
       GlobalType::String(n) => GlobalType::String(n-1),
       GlobalType::Struct(name,n) => GlobalType::Struct(name,n-1),
+      GlobalType::Closure(name,n) => GlobalType::Closure(name,n-1),
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -309,6 +325,7 @@ impl GlobalType {
       GlobalType::Byte(n) => GlobalType::Byte(n+1),
       GlobalType::String(n) => GlobalType::String(n+1),
       GlobalType::Struct(name,n) => GlobalType::Struct(name,n+1),
+      GlobalType::Closure(name,n) => GlobalType::Closure(name,n+1),
       GlobalType::Unknown => panic!("unknown type"),
     }
   }

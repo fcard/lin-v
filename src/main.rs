@@ -4,6 +4,7 @@
 use std::env;
 use std::fs::*;
 mod parser;
+mod closures;
 mod ast;
 mod machine_ast;
 mod consts;

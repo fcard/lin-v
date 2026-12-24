@@ -186,7 +186,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
     }
 
     Statement::While(condition, mut body) => {
-      let mut new_stmt = Vec::new();
+      let mut new_stmt = vec![Statement::Meta(Meta::StartLoop)];
       let start = Symbol(sn);
       let end = Symbol(sn+1);
       let (cond, mut cond_stmt, n) = simplify_boolean_expr(condition, ts, sn+2);
@@ -201,6 +201,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       new_stmt.push(Statement::If(cond, vec![Statement::Goto(start)], vec![]));
       new_stmt.push(Statement::Label(end));
       new_stmt.append(&mut unlets);
+      new_stmt.push(Statement::Meta(Meta::EndLoop));
       return simplify_body(new_stmt, ts, n);
     }
     Statement::ForInt(name, from, to, mut body) => {
@@ -770,6 +771,36 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
           return (x,y);
         }
       }
+    }
+
+    Expr::Closure(name) => {
+      let temp0 = Symbol(sn);
+      let temp1 = Symbol(sn+1);
+      let size_of = Expr::SizeOf(GlobalType::Struct(name,0));
+      let malloc = Expr::Malloc(Box::new(size_of));
+      let mut stmt = vec![
+        Statement::Let(TypedSymbol(Type::Reg(GlobalType::Struct(name,1)), temp0), malloc),
+      ];
+      let st = ts.st.get(&name).unwrap();
+      for fieldname in &st.field_order {
+        let field  = st.fields.get(fieldname).unwrap();
+        let symloc = SymLoc(*fieldname, field.gtype, 0);
+        let lvalue = LValue::Dot(Box::new(LValue::Sym(temp0)), *fieldname);
+        let rvalue = Expr::Loc(symloc);
+        stmt.push(Statement::Assignment(lvalue, AssignmentOperator::Eq, rvalue));
+      }
+      let cmalloc = Expr::Malloc(Box::new(Expr::Word(Word::Unsigned(8))));
+      let cindex0 = Expr::Word(Word::Unsigned(0));
+      let cindex1 = Expr::Word(Word::Unsigned(1));
+      let cvalue0 = Expr::Loc(SymLoc(name, GlobalType::Word(1), 0));
+      let cvalue1 = Expr::Loc(SymLoc(temp0, GlobalType::Struct(name,1), 0));
+      stmt.push(Statement::Let(TypedSymbol(Type::Reg(GlobalType::Word(1)), temp1), cmalloc));
+      stmt.push(Statement::ArrayAssignment(LValue::Sym(temp1), cindex0, AssignmentOperator::Eq, cvalue0));
+      stmt.push(Statement::ArrayAssignment(LValue::Sym(temp1), cindex1, AssignmentOperator::Eq, cvalue1));
+      stmt.push(f(Expr::Loc(SymLoc(temp1, GlobalType::Word(1), 0))));
+      stmt.push(Statement::Unlet(temp0));
+      stmt.push(Statement::Unlet(temp1));
+      return simplify_body(stmt, ts, sn+2);
     }
 
     Expr::Malloc(size) => {

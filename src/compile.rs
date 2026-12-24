@@ -6,17 +6,9 @@ use crate::saved::*;
 use crate::struct_size::*;
 use crate::consts::*;
 use crate::optimize::*;
+use crate::scope::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-enum Var {
-  LocalReg(Register, GlobalType),
-  LocalStack(i16, GlobalType),
-  Global(GlobalType),
-  Const(EvaluatedConstValue, GlobalType),
-  Function(Symbol),
-}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Value {
@@ -26,7 +18,6 @@ enum Value {
   Immediate(i16),
   Word(i32)
 }
-
 
 impl Var {
   fn global_type(self) -> GlobalType {
@@ -252,7 +243,7 @@ impl Value {
 
 #[derive(Clone, Debug, PartialEq)]
 struct LowerState {
-  variables: HashMap<Symbol, Var>,
+  variables: Scope,
   temp_registers: Vec<Register>,
   saved_registers: Vec<Register>,
   end_label: Symbol,
@@ -260,7 +251,7 @@ struct LowerState {
   max_reg: usize,
   reg_n: usize,
   saved: HashMap<Symbol, bool>,
-  stack: HashMap<Symbol, usize>,
+  stack: Stack,
   stack_size: usize,
   spill: usize,
   structs: HashMap<Symbol, StructDef>
@@ -355,10 +346,10 @@ impl Iterator for InstructionIter {
 }
 
 impl LowerState {
-  fn new(variables: HashMap<Symbol, Var>, temp_registers: Vec<Register>,
+  fn new(variables: Scope, temp_registers: Vec<Register>,
          saved_registers: Vec<Register>, end_label: Symbol,
          symbol_n: usize, max_reg: usize, reg_n: usize,
-         saved: HashMap<Symbol,bool>, stack: HashMap<Symbol,usize>,
+         saved: HashMap<Symbol,bool>, stack: Stack,
          spill: usize, stack_size: usize, structs: HashMap<Symbol,StructDef>) -> Self {
     return LowerState {
       variables,
@@ -379,6 +370,7 @@ impl LowerState {
   fn update(&mut self, ls: LowerState) {
     self.symbol_n = ls.symbol_n;
     self.max_reg = ls.max_reg;
+    self.variables = ls.variables;
   }
 
   fn peek_register(&mut self) -> Option<Register> {
@@ -403,6 +395,7 @@ impl LowerState {
     use Register::*;
     match reg {
       T0|T1|T2|T3|T4|T5|T6 => self.temp_registers.push(reg),
+      A0|A1|A2|A3|A4|A5|A6|A7 => {},
       S0|S1|S2|S3|S4|S5|S6|S7|S8|S9|S10|S11 => {
         self.saved_registers.push(reg);
         if !self.saved.contains_key(&sym) {
@@ -653,7 +646,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
 
   let mut data_res = Vec::new();
 
-  let mut variables = HashMap::new();
+  let mut variables = Scope::new();
   let temp_registers = vec![T6, T5, T4, T3, T2, T1, T0];
   let saved_registers = vec![S11, S10, S9, S8, S7, S6, S5, S4, S3, S2, S1, S0]; 
 
@@ -706,8 +699,10 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
     let body = function.body;
     let mut areg = vec![A7,A6,A5,A4,A3,A2,A1,A0];
     let saved = function.saved.clone();
-    let stack = function.stack.clone();
+    let mut stack = function.stack.clone();
     let end = Symbol(symbol_n);
+     
+    stack.restart_scope();
 
     let mut saved_args = Instructions::new();
     for TypedSymbol(typ,arg) in args {
@@ -1700,6 +1695,19 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
       }
       Statement::Goto(p) => {
         result.push(Instruction::JAL(Register::Zero, p));
+      }
+      Statement::Meta(Meta::StartScope) => {
+        ls.stack.push();
+        ls.variables = ls.variables.push();
+      }
+      Statement::Meta(Meta::EndScope) => {
+        ls.stack.pop();
+        for (n,v) in ls.variables.current() {
+          if let Var::LocalReg(r,_) = v {
+            ls.push_register(n,r);
+          }
+        }
+        ls.variables = ls.variables.pop().unwrap();
       }
       Statement::Meta(_) => {}
       ex => {

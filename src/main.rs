@@ -11,6 +11,7 @@ mod consts;
 mod struct_size;
 mod simplify;
 mod saved;
+mod scope;
 mod compile;
 mod optimize;
 

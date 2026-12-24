@@ -12,11 +12,54 @@ struct SavedInfo {
   marked: bool,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct Stack {
+  stack_vals: HashMap<usize, HashMap<Symbol, usize>>,
+  stack_scope: Vec<usize>,
+  stack_scope_last: usize,
+}
+
+impl Stack {
+  pub fn new() -> Self {
+    Stack {
+      stack_vals: HashMap::new(),
+      stack_scope: vec![0],
+      stack_scope_last: 0,
+    }
+  }
+
+  fn insert(&mut self, name: Symbol, value: usize) {
+    let i = *self.stack_scope.last().unwrap();
+    if !self.stack_vals.contains_key(&i) {
+      self.stack_vals.insert(i, HashMap::new());
+    }
+    self.stack_vals.get_mut(&i).unwrap().insert(name, value);
+  }
+
+  pub fn get(&self, name: &Symbol) -> Option<&usize> {
+    let i = *self.stack_scope.last().unwrap();
+    return self.stack_vals.get(&i).unwrap().get(name);
+  }
+
+  pub fn push(&mut self) {
+    self.stack_scope_last += 1;
+    self.stack_scope.push(self.stack_scope_last);
+  }
+
+  pub fn pop(&mut self) {
+    self.stack_scope.pop();
+  }
+
+  pub fn restart_scope(&mut self) {
+    self.stack_scope_last = 0;
+  }
+}
+
 struct SavedMap {
   map: HashMap<Symbol, Vec<SavedInfo>>,
   args: Vec<Symbol>,
   saved: HashMap<Symbol,bool>,
-  stack_vals: HashMap<Symbol, usize>,
+  stack_vals: Stack,
   stack_last: usize,
   labels: HashMap<Symbol, HashSet<Symbol>>,
   structs: HashMap<Symbol, StructDef>,
@@ -29,7 +72,7 @@ pub fn find_saved(ast: &mut Top) {
       map: HashMap::new(),
       args: Vec::new(),
       saved: HashMap::new(),
-      stack_vals: HashMap::new(),
+      stack_vals: Stack::new(),
       stack_last: 0,
       labels: HashMap::new(),
       structs: ast.structs.clone(),
@@ -58,6 +101,12 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
       }
       Statement::Meta(Meta::EndLoop) => {
         saved.in_loop -= 1;
+      }
+      Statement::Meta(Meta::StartScope) => {
+        saved.stack_vals.push();
+      }
+      Statement::Meta(Meta::EndScope) => {
+        saved.stack_vals.pop();
       }
       Statement::LetTemp(p, Type::Stack(GlobalType::Struct(name,k))) => {
         let n;

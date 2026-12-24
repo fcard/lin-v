@@ -1,4 +1,5 @@
 use crate::ast::*;
+use crate::saved::*;
 use std::collections::{HashSet, HashMap};
 
 pub struct ClosureDef {
@@ -259,7 +260,7 @@ fn make_closure_structures(name: Symbol, cls: &mut ClsState) {
     }
   }
   body.push(Statement::Return(vec![c.body.clone()]));
-  cls.functions.push(Function { name, args, body, saved: HashMap::new(), stack: HashMap::new(), stack_size: 0 });
+  cls.functions.push(Function { name, args, body, saved: HashMap::new(), stack: Stack::new(), stack_size: 0 });
   cls.structs.push(StructDef { name, fields, field_order, size: 0 });
 }
 

@@ -1,7 +1,8 @@
-use pest::{*, iterators::*, error::*};
+use pest::{Parser, iterators::*, error::*};
 use pest_derive::*;
 use crate::ast::*;
 use crate::closures::*;
+use crate::saved::*;
 use std::collections::HashMap;
 use std::fs::read_to_string;
 use std::path::{PathBuf, Path};
@@ -183,7 +184,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
           }
         }
         top.text.push(Function {
-          name, args, body, saved: HashMap::new(), stack: HashMap::new(), stack_size: 0,
+          name, args, body, saved: HashMap::new(), stack: Stack::new(), stack_size: 0,
         });
       }
       Rule::EOI => {}

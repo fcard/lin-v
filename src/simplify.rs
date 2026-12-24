@@ -99,6 +99,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let start = Symbol(sn);
       let end = Symbol(sn+1);
       new_stmt.append(&mut vec![
+        Statement::Meta(Meta::StartScope),
         Statement::If(*lhs, vec![Statement::Goto(start)], vec![]),
         Statement::If(*rhs, vec![Statement::Goto(start)], vec![]),
       ]);
@@ -180,13 +181,21 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let (mut etmt, n) = simplify_body(elsc, ts, n);
       new_stmt.append(&mut stmt);
       new_etmt.append(&mut etmt);
+
+      new_stmt.insert(0, Statement::Meta(Meta::StartScope));
+      new_stmt.push(Statement::Meta(Meta::EndScope));
+      new_etmt.insert(0, Statement::Meta(Meta::StartScope));
+      new_etmt.push(Statement::Meta(Meta::EndScope));
+
       cond_stmt.push(Statement::If(cond, new_stmt, new_etmt));
       cond_stmt.append(&mut unlets);
+
+
       return (cond_stmt, n);
     }
 
     Statement::While(condition, mut body) => {
-      let mut new_stmt = vec![Statement::Meta(Meta::StartLoop)];
+      let mut new_stmt = vec![Statement::Meta(Meta::StartScope), Statement::Meta(Meta::StartLoop)];
       let start = Symbol(sn);
       let end = Symbol(sn+1);
       let (cond, mut cond_stmt, n) = simplify_boolean_expr(condition, ts, sn+2);
@@ -202,6 +211,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       new_stmt.push(Statement::Label(end));
       new_stmt.append(&mut unlets);
       new_stmt.push(Statement::Meta(Meta::EndLoop));
+      new_stmt.push(Statement::Meta(Meta::EndScope));
       return simplify_body(new_stmt, ts, n);
     }
     Statement::ForInt(name, from, to, mut body) => {
@@ -258,7 +268,9 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       }
     }
 
-    Statement::LetBlock(name, value, body) => {
+    Statement::LetBlock(name, value, mut body) => {
+      body.insert(0, Statement::Meta(Meta::StartScope));
+      body.push(Statement::Meta(Meta::EndScope));
       let (_, expr_stmt, n) = simplify_expr_let_block(name, value, body, ts, sn);
       return (expr_stmt, n);
     }

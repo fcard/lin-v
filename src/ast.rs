@@ -1,9 +1,12 @@
+use crate::saved::*;
 use std::collections::HashMap;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub enum Meta {
   StartLoop,
   EndLoop,
+  StartScope,
+  EndScope,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,7 +23,7 @@ pub struct Function {
   pub args: Vec<TypedSymbol>,
   pub body: Vec<Statement>,
   pub saved: HashMap<Symbol,bool>,
-  pub stack: HashMap<Symbol,usize>,
+  pub stack: Stack,
   pub stack_size: usize,
 }
 

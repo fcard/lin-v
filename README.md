@@ -62,10 +62,16 @@ Alternatively, copy the contents of the output file into the RARS GUI and execut
 * multiple return values
 * closures
 * relaxed static type system
+* type inference
 
 ## TODO
 
 * floating point numbers
-* intrinsic char type
+* intrinsic char type and better string support
 * basic standard library
 * proper error reporting
+
+# Long-Term Goals
+
+* Make own assembler and maybe even simulator to no longer depend on RARS
+* Support for other targets

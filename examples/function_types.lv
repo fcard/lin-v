@@ -1,13 +1,16 @@
 function main
   let &function f = simple_add
   let &function g = returns_simple_add
+  let &function h = returns_returns_simple_add
   @println(f(3,4))
   @println(g()(4,6))
+  @println(h()()(5,8))
 
   function returns_func
     return simple_add
   end
-  @println(returns_func()(5,8))
+
+  @println(returns_func()(6,10))
 
 end
 
@@ -20,3 +23,6 @@ function returns_simple_add
   return simple_add
 end
 
+function returns_returns_simple_add
+  return returns_simple_add
+end

@@ -1,3 +1,4 @@
+#!/bin/bash
 cargo run > target/out.asm || exit 1
 for file in examples/*; do
   if [ "$(head -n 1 "$file")" != "#notest" ]; then

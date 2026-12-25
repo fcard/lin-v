@@ -1,0 +1,5 @@
+#error
+function main
+  let x = x
+end
+

@@ -14,6 +14,7 @@ mod saved;
 mod scope;
 mod compile;
 mod return_type;
+mod check_undefined;
 mod optimize;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

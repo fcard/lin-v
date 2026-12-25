@@ -8,7 +8,7 @@ For educational purposes mainly.
 ```
 function main
   let variable = 10 + 20
-  let &closure func = |x| x + 1
+  let func = |x| x + 1
   @println(func(variable))
 
   let a = 1

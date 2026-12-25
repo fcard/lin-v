@@ -102,6 +102,7 @@ impl Instruction {
       GlobalType::String(n) => Instruction::LB(rs1, rs2, imm),
       GlobalType::Struct(name,n) => panic!("lowering failed"),
       GlobalType::Closure(name,n) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => panic!("lowering failed"),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }
@@ -113,6 +114,7 @@ impl Instruction {
       GlobalType::String(n) => Instruction::LB(rs1, rs2, imm),
       GlobalType::Struct(name,n) => panic!("lowering failed"),
       GlobalType::Closure(name,n) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => panic!("lowering failed"),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }
@@ -126,6 +128,7 @@ impl Instruction {
       GlobalType::String(n) => Instruction::SW(rs1, rs2, imm),
       GlobalType::Struct(name,n) => panic!("lowering failed"),
       GlobalType::Closure(name,n) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => panic!("lowering failed"),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }
@@ -140,6 +143,7 @@ impl Instruction {
       GlobalType::Struct(name,0) => panic!("lowering failed"),
       GlobalType::Struct(name,n) => Instruction::SW(rs1, rs2, imm),
       GlobalType::Closure(name,n) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => panic!("lowering failed"),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }
@@ -152,6 +156,7 @@ impl Instruction {
       GlobalType::Struct(name,0) => panic!("lowering failed"),
       GlobalType::Struct(name,n) => Instruction::SLLI(rd, rs, 2),
       GlobalType::Closure(name,n) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => panic!("lowering failed"),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }
@@ -163,6 +168,7 @@ impl Instruction {
       GlobalType::String(n) => Instruction::AddI(rd, Register::Zero, imm),
       GlobalType::Struct(name,n) => panic!("lowering failed"),
       GlobalType::Closure(name,n) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => panic!("lowering failed"),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }
@@ -174,6 +180,7 @@ impl Instruction {
       GlobalType::String(n) => Instruction::AddI(rd, rs, imm),
       GlobalType::Struct(name,n) => panic!("lowering failed"),
       GlobalType::Closure(name,n) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => panic!("lowering failed"),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }

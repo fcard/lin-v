@@ -36,9 +36,9 @@ impl Stack {
     self.stack_vals.get_mut(&i).unwrap().insert(name, value);
   }
 
-  pub fn get(&self, name: &Symbol) -> Option<&usize> {
+  pub fn get(&mut self, name: &Symbol) -> Option<&usize> {
     let i = *self.stack_scope.last().unwrap();
-    return self.stack_vals.get(&i).unwrap().get(name);
+    return self.stack_vals.get(&i).and_then(|sc| sc.get(name));
   }
 
   pub fn push(&mut self) {
@@ -143,7 +143,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         saved.stack_last = n + 4 + z*s;
       }
 
-      Statement::LetTempArray(p, Type::Stack(GlobalType::Word(_)), size) => {
+      Statement::LetTempArray(p, Type::Stack(GlobalType::Word(_) | GlobalType::Function(_,_)), size) => {
         let n;
         let s = *size as usize;
         if saved.stack_last % 4 == 0 {
@@ -171,7 +171,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         }
       }
 
-      Statement::LetTemp(p, Type::Stack(GlobalType::Word(_) | GlobalType::Closure(_,_))) => {
+      Statement::LetTemp(p, Type::Stack(GlobalType::Word(_) | GlobalType::Closure(_,_) | GlobalType::Function(_,_))) => {
         let n;
         if saved.stack_last % 4 == 0 {
           n = saved.stack_last;

@@ -63,6 +63,7 @@ pub fn simplify(mut ast: Top, mut sn: usize) -> (Top, usize) {
   }
   types.ts.structs = types.st.clone();
   for function in &ast.text {
+    types.ts.insert(function.name, Type::Const(GlobalType::Function(function.name,1)));
     types.ts.funcs.insert(function.name, function.return_type.clone());
   }
   for function in ast.text {

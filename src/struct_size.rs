@@ -19,6 +19,8 @@ pub fn find_struct_sizes(top: &mut Top) {
         GlobalType::Struct(_,_) => 4,
         GlobalType::Closure(_,0) => 8,
         GlobalType::Closure(_,_) => 4,
+        GlobalType::Function(_,0) => panic!("function has no size"),
+        GlobalType::Function(_,_) => 4,
         GlobalType::Unknown => unreachable!(),
       };
       if s != 1 && offset % 4 != 0 {
@@ -56,6 +58,8 @@ fn find_struct_size_single(top: &Top, name: &Symbol, mut m: HashSet<Symbol>, sz:
         GlobalType::Struct(sname, _) => { s = 4; }
         GlobalType::Closure(_,0) => { s = 8; }
         GlobalType::Closure(_,_) => { s = 4; }
+        GlobalType::Function(_,0) => panic!("function has no size"),
+        GlobalType::Function(_,_) => { s = 4; }
         GlobalType::Unknown => unreachable!(),
       }
       if s != 1 && size % 4 != 0 {

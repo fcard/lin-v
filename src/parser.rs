@@ -142,7 +142,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
           "word" => GlobalType::Word(0),
           "byte" => GlobalType::Byte(0),
           "string" => GlobalType::String(0),
-          "function" => GlobalType::Word(1),
+          "function" => GlobalType::Function(Symbol(0),0),
           "closure" => GlobalType::Closure(Symbol(0),0),
           _ => {
             let refstr = ntyp.as_str().strip_prefix("&").unwrap();
@@ -151,7 +151,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
               "w" | "word" => GlobalType::Word(refcnt),
               "b" | "byte" => GlobalType::Byte(refcnt),
               "s" | "string" => GlobalType::String(refcnt),
-              "f" | "function" => GlobalType::Word(refcnt),
+              "f" | "function" => GlobalType::Function(Symbol(0),refcnt),
               "closure" => GlobalType::Closure(Symbol(0), refcnt),
               sname => GlobalType::Struct(get_symbol(String::from(sname), ps), refcnt)
             }
@@ -462,6 +462,7 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
             body.push(build_ast_from_statement(npair.into_inner(), ps));
           }
           Rule::EOI => {}
+          Rule::COMMENT => {}
           _ => unreachable!()
         }
       }
@@ -879,7 +880,7 @@ fn parse_type(type_str: &str, ps: &mut ParseState) -> GlobalType {
     "word" => GlobalType::Word(refcount),
     "byte" => GlobalType::Byte(refcount),
     "string" => GlobalType::String(refcount),
-    "function" => GlobalType::Word(if refcount == 0 {1} else {refcount}),
+    "function" => GlobalType::Function(Symbol(0), if refcount == 0 {1} else {refcount}),
     "closure" => GlobalType::Closure(Symbol(0), refcount),
     typ => GlobalType::Struct(get_symbol(String::from(typ), ps), refcount),
   };
@@ -900,7 +901,7 @@ fn parse_params(mut npairs: Pairs<Rule>, ps: &mut ParseState) -> Vec<TypedSymbol
         "w" | "word" => GlobalType::Word(refcount),
         "b" | "byte" => GlobalType::Byte(refcount),
         "s" | "string" => GlobalType::String(refcount),
-        "f" | "function" => GlobalType::Word(refcount),
+        "f" | "function" => GlobalType::Function(Symbol(0), refcount),
         "closure" => GlobalType::Closure(Symbol(0), refcount),
         st => {
           let stname = get_symbol(String::from(st), ps);

@@ -86,6 +86,7 @@ pub enum GlobalType {
   String(usize),
   Struct(Symbol,usize),
   Closure(Symbol, usize),
+  Function(Symbol, usize),
   Unknown,
 }
 
@@ -277,6 +278,7 @@ impl GlobalType {
       GlobalType::String(n) => n + 1,
       GlobalType::Struct(_,n) => n,
       GlobalType::Closure(_,n) => n,
+      GlobalType::Function(_,n) => n,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -288,6 +290,7 @@ impl GlobalType {
       GlobalType::String(n) => false,
       GlobalType::Struct(_,_) => false,
       GlobalType::Closure(_,_) => false,
+      GlobalType::Function(_,_) => false,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -299,6 +302,7 @@ impl GlobalType {
       GlobalType::String(n) => n == 0,
       GlobalType::Struct(_,_) => false,
       GlobalType::Closure(_,_) => false,
+      GlobalType::Function(_,_) => false,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -312,6 +316,8 @@ impl GlobalType {
       GlobalType::Struct(name,_) => st.get(&name).unwrap().size,
       GlobalType::Closure(_,0) => 8,
       GlobalType::Closure(_,_) => 4,
+      GlobalType::Function(_,0) => panic!("function has no size"),
+      GlobalType::Function(_,n) => 4,
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -323,11 +329,13 @@ impl GlobalType {
       GlobalType::String(0) => todo!(),
       GlobalType::Struct(name,0) => panic!("cannot deref struct"),
       GlobalType::Closure(name,0) => panic!("cannot deref closure"),
+      GlobalType::Function(name,0) => panic!("cannot deref function"),
       GlobalType::Word(n) => GlobalType::Word(n-1),
       GlobalType::Byte(n) => GlobalType::Byte(n-1),
       GlobalType::String(n) => GlobalType::String(n-1),
       GlobalType::Struct(name,n) => GlobalType::Struct(name,n-1),
       GlobalType::Closure(name,n) => GlobalType::Closure(name,n-1),
+      GlobalType::Function(name,n) => GlobalType::Function(name,n-1),
       GlobalType::Unknown => panic!("unknown type"),
     }
   }
@@ -339,6 +347,7 @@ impl GlobalType {
       GlobalType::String(n) => GlobalType::String(n+1),
       GlobalType::Struct(name,n) => GlobalType::Struct(name,n+1),
       GlobalType::Closure(name,n) => GlobalType::Closure(name,n+1),
+      GlobalType::Function(name,n) => GlobalType::Function(name,n+1),
       GlobalType::Unknown => panic!("unknown type"),
     }
   }

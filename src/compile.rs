@@ -785,14 +785,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
       Statement::LetTempArray(name, Type::Stack(gt), size) => {
         let n = ls.stack.get(&name).cloned().unwrap();
-        let gtp = match gt {
-          GlobalType::Word(d) => GlobalType::Word(d+1),
-          GlobalType::Byte(d) => GlobalType::Byte(d+1),
-          GlobalType::String(d) => GlobalType::String(d+1),
-          GlobalType::Struct(name,d) => GlobalType::Struct(name,d+1),
-          GlobalType::Closure(name,d) => GlobalType::Closure(name,d+1),
-          GlobalType::Unknown => panic!("unknown type"),
-        };
+        let gtp = gt.sref();
         ls.variables.insert(name, Var::LocalStack(n as i16, gtp));
         ls.with_register(&mut result, |r,rt| {
           r.push(Instruction::AddI(rt, Register::SP, (n as i16) + 4));
@@ -1703,12 +1696,12 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         ls.variables = ls.variables.push();
       }
       Statement::Meta(Meta::EndScope) => {
-        ls.stack.pop();
         for (n,v) in ls.variables.current() {
           if let Var::LocalReg(r,_) = v {
             ls.push_register(n,r);
           }
         }
+        ls.stack.pop();
         ls.variables = ls.variables.pop().unwrap();
       }
       Statement::Meta(_) => {}

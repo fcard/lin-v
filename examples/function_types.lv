@@ -1,0 +1,14 @@
+function main
+  let &function f = simple_add
+  @println(f(3,4))
+
+  function returns_func
+    return simple_add
+  end
+  @println(returns_func()(5,7))
+end
+
+
+function simple_add(x,y)
+  return x + y
+end

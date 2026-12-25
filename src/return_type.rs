@@ -80,6 +80,7 @@ pub fn find_return_types(top: &mut Top) {
 
   for function in &top.text {
     dep.ts.insert(function.name, true);
+    types.insert(function.name, GlobalType::Function(function.name,1));
   }
 
   let mut indexes  = HashMap::new();
@@ -336,14 +337,22 @@ where GlobalType: From<T> {
       match cexpr.as_ref() {
         Expr::Loc(SymLoc(name,_,_)) => {
           if let Some(n) = ts.get(&name) {
-            if let GlobalType::Closure(fname,_) = into(*n) {
-              if fname != Symbol(0) {
-                return ts.funcs.get(&fname).unwrap().global_type();
-              } else {
-                return GlobalType::Word(0);
+            match into(*n) {
+              GlobalType::Closure(fname,_) => {
+                if fname != Symbol(0) {
+                  return ts.funcs.get(&fname).unwrap().global_type();
+                } else {
+                  return GlobalType::Word(0);
+                }
               }
-            } else {
-              return ts.funcs.get(&name).unwrap().global_type();
+              GlobalType::Function(fname,_) => {
+                if fname != Symbol(0) {
+                  return ts.funcs.get(&fname).unwrap().global_type();
+                } else {
+                  return GlobalType::Word(0);
+                }
+              }
+              _ => panic!("not a callable")
             }
           } else {
             return ts.funcs.get(&name).unwrap().global_type();
@@ -361,6 +370,9 @@ where GlobalType: From<T> {
           match find_expr_type(a, ts) {
             GlobalType::Closure(cname,_) => {
               return ts.funcs.get(&cname).unwrap().global_type();
+            }
+            GlobalType::Function(fname,_) => {
+              return ts.funcs.get(&fname).unwrap().global_type();
             }
             _ => panic!("not a callable")
           }
@@ -383,7 +395,6 @@ where GlobalType: From<T> {
     Expr::Reference(p) => {
       return find_expr_type(&Expr::LValue(p.clone()), ts).sref();
     }
-
 
     Expr::LValue(lvalue) => {
       match lvalue.as_ref() {

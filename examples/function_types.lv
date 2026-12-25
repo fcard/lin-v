@@ -1,14 +1,22 @@
 function main
   let &function f = simple_add
+  let &function g = returns_simple_add
   @println(f(3,4))
+  @println(g()(4,6))
 
   function returns_func
     return simple_add
   end
-  @println(returns_func()(5,7))
+  @println(returns_func()(5,8))
+
 end
 
 
 function simple_add(x,y)
   return x + y
 end
+
+function returns_simple_add
+  return simple_add
+end
+

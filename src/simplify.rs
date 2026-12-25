@@ -983,13 +983,27 @@ fn update_types(k: &Vec<Statement>, ts: &mut Types) {
   }
 }
 
+fn find_func_type(ot: Type, ast: &Expr, ts: &mut Types) -> Type {
+  let t = match ot.global_type() {
+    GlobalType::Closure(Symbol(0), _) | GlobalType::Function(Symbol(0), _) => find_expr_type(ast, &ts.ts),
+    _ => ot.global_type(),
+  };
+  let tt = match ot {
+    Type::Reg(_) => Type::Reg(t),
+    Type::Stack(_) => Type::Stack(t),
+    _ => unreachable!()
+  };
+  return tt;
+}
+
 fn simplify_expr_let_block(name: TypedSymbol, ast: Expr, body: Vec<Statement>, ts: &mut Types, sn: usize)
   -> (Symbol, Vec<Statement>, usize) {
+  let tt = find_func_type(name.0, &ast, ts);
   let mut k0 = Vec::new();
   let (mut m, n) = simplify_expr_with_reg(name.1, ast, ts, sn);
-  ts.insert(name.1, name.0);
+  ts.insert(name.1, tt);
   let (mut k, n) = simplify_body(body, ts, n);
-  k0.push(Statement::LetTemp(name.1, name.0));
+  k0.push(Statement::LetTemp(name.1, tt));
   k0.append(&mut m);
   k0.append(&mut k);
   k0.push(Statement::Unlet(name.1));
@@ -998,10 +1012,11 @@ fn simplify_expr_let_block(name: TypedSymbol, ast: Expr, body: Vec<Statement>, t
 
 fn simplify_expr_let(name: TypedSymbol, ast: Expr, ts: &mut Types, sn: usize) -> (Symbol, Vec<Statement>, usize) {
   let mut k0 = Vec::new();
+  let tt = find_func_type(name.0, &ast, ts);
   let (mut k, n) = simplify_expr_with_reg(name.1, ast, ts, sn);
-  k0.push(Statement::LetTemp(name.1, name.0));
+  k0.push(Statement::LetTemp(name.1, tt));
   k0.append(&mut k);
-  ts.insert(name.1, name.0);
+  ts.insert(name.1, tt);
   return (name.1, k0, n);
 }
 

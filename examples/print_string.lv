@@ -1,0 +1,5 @@
+global string HW = "Hello World!"
+
+function main
+  @println(HW)
+end

@@ -1654,7 +1654,15 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         use Register::*;
         let mut areg = vec![A6, A5, A4, A3, A2, A1, A0];
         let mut itargs = args.into_iter();
+        let mut first_arg_type = None;
         while let Some(value) = itargs.next() {
+          if first_arg_type.is_none() {
+            first_arg_type = Some(match &value {
+              Expr::Loc(SymLoc(_,t,_)) => *t,
+              Expr::LocIndex(SymLoc(_,t,_),_) => t.deref(),
+              _ => GlobalType::Unknown
+            });
+          }
           let sym = Symbol(ls.symbol_n);
           ls.symbol_n += 1;
           let ax = areg.pop().unwrap();
@@ -1665,16 +1673,32 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         }
         match name {
           SystemFunction::Print => {
-            result.push(Instruction::AddI(A7, Zero, 1));
-            result.push(Instruction::ECall);
+            match first_arg_type.expect("@print requires one argument") {
+              GlobalType::String(0) => {
+                result.push(Instruction::AddI(A7, Zero, 4));
+                result.push(Instruction::ECall);
+              }
+              _ => {
+                result.push(Instruction::AddI(A7, Zero, 1));
+                result.push(Instruction::ECall);
+              }
+            }
           }
           SystemFunction::Exit => {
             result.push(Instruction::AddI(A7, Zero, 10));
             result.push(Instruction::ECall);
           }
           SystemFunction::PrintLn => {
-            result.push(Instruction::AddI(A7, Zero, 1));
-            result.push(Instruction::ECall);
+            match first_arg_type.expect("@println requires one argument") {
+              GlobalType::String(0) => {
+                result.push(Instruction::AddI(A7, Zero, 4));
+                result.push(Instruction::ECall);
+              }
+              _ => {
+                result.push(Instruction::AddI(A7, Zero, 1));
+                result.push(Instruction::ECall);
+              }
+            }
             result.push(Instruction::AddI(A0, Zero, '\n' as i16));
             result.push(Instruction::AddI(A7, Zero, 11));
             result.push(Instruction::ECall);

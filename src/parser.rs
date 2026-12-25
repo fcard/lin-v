@@ -239,7 +239,7 @@ fn build_ast_from_byte(mut pair: Pairs<Rule>) -> Byte {
 }
 
 fn build_ast_from_string(mut pair: Pairs<Rule>) -> String {
-  return pair.next().unwrap().into_inner().as_str().to_string();
+  return pair.as_str().to_string();
 }
 
 fn build_ast_from_word_array(mut pair: Pairs<Rule>) -> Vec<Word> {

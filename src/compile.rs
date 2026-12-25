@@ -813,10 +813,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           Some(Var::LocalReg(reg,_)) => {
             ls.push_register(name, reg);
           }
-          Some(_) => {
-            panic!("cannot unlet non-register variable at this moment");
-          }
-          None => {}
+          _ => {}
         }
       }
 

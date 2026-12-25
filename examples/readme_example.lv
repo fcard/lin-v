@@ -1,0 +1,20 @@
+function main
+  let variable = 10 + 20
+  let &closure func = |x| x + 1
+  @println(func(variable))
+
+  let a = 1
+  let b = 2
+  a, b = another_function(a,b)
+  @println(a)
+  @println(b)
+
+  let x = 1 in
+    variable = 2 * x
+  end
+  @println(variable)
+end
+
+function another_function(x,y)
+  return x+y, x-y
+end

@@ -1,0 +1,17 @@
+function main
+  function simple_add(a,b)
+     return a + b
+  end
+
+  function curried_add(a)
+    function xadd(b)
+      return a + b
+    end
+    return xadd
+  end
+
+  let reg &closure q = curried_add(1)
+
+  @println(simple_add(1,2))
+  @println(q(2))
+end

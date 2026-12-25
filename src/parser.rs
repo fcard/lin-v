@@ -387,8 +387,12 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
           r += 1;
         }
         let fcall = build_ast_from_statement(Pairs::single(next_pair), ps);
-        assigns.insert(0, fcall);
-        return Statement::Block(assigns);
+        if let Statement::Call(_,_) = fcall {
+          assigns.insert(0, fcall);
+          return Statement::Block(assigns);
+        } else {
+          panic!("multiple assignments requires function call");
+        }
       }
     }
 
@@ -413,14 +417,16 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
       return Statement::Goto(label);
     }
 
-    Rule::FunctionCall => {
-      let mut stmt = npair.into_inner();
-      let name = build_ast_from_lvalue(stmt.next().unwrap().into_inner(), ps);
-      let mut args = Vec::new();
-      while let Some(arg) = stmt.next() {
-        args.push(build_ast_from_expr(arg.into_inner(), ps));
+    Rule::Expr => {
+      let k = npair.as_str().to_string();
+      let mut expr = npair.into_inner();
+      let base = build_ast_from_expr(expr, ps);
+      match base {
+        Expr::Call(name, args) => {
+          return Statement::Call(*name, args);
+        }
+        a => panic!("unsupported expression at statement position: {:?}", k)
       }
-      return Statement::Call(Box::new(name), args);
     }
 
     Rule::SystemCall => {
@@ -437,6 +443,36 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         args.push(build_ast_from_expr(arg.into_inner(), ps));
       }
       return Statement::System(sname, args);
+    }
+
+    Rule::FunctionDefinition => {
+      let mut xs = npair.into_inner();
+      let name = get_symbol(xs.next().unwrap().as_str().to_string(), ps);
+      let mut args = Vec::new();
+      let mut body = Vec::new();
+      while let Some(npair) = xs.next() {
+        match npair.as_rule() {
+          Rule::Params => {
+            let mut npairs = npair.into_inner();
+            args = parse_params(npairs, ps);
+          }
+          Rule::Statement => {
+            body.push(build_ast_from_statement(npair.into_inner(), ps));
+          }
+          Rule::EOI => {}
+          _ => unreachable!()
+        }
+      }
+      let fname = get_symbol(format!("#closure:{}", ps.closures.len()), ps);
+      let fselv = get_symbol(format!("#self:closure:{}", ps.closures.len()), ps);
+      ps.closures.insert(fname, parse_long_closure(fname, fselv, args, body));
+      return Statement::Let(TypedSymbol(Type::Reg(GlobalType::Closure(fname,1)), name), Expr::Closure(fname));
+    }
+
+    Rule::Block => {
+      let mut stmt = npair.into_inner();
+      let body = build_ast_from_body(stmt, ps);
+      return Statement::If(BooleanExpr::Literal(true), body, vec![]);
     }
 
     _ => unreachable!()
@@ -469,6 +505,10 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
       } else {
         return Expr::Reference(Box::new(name));
       }
+    }
+    Rule::Term => {
+      let mut expr = expair.into_inner();
+      return build_ast_from_term(expr, ps);
     }
     Rule::StartsWithTerm => {
       let mut expr = expair.into_inner();
@@ -563,33 +603,43 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
       }
       return Expr::Array(array);
     }
-    _ => unreachable!()
+    r => panic!("{:?}", r)
   }
 }
 
 fn build_ast_from_term(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
   let expair = pairs.next().unwrap();
-  match expair.as_rule() {
-    Rule::IdentifierOrFunctionCall => {
-      let mut func = expair.into_inner();
-      let name = build_ast_from_lvalue(func.next().unwrap().into_inner(), ps);
-      let mut args = Vec::new();
-      if let Some(mut fargs) = func.next().and_then(|x| Some(x.into_inner())) {
-        while let Some(arg) = fargs.next() {
-          args.push(build_ast_from_expr(arg.into_inner(), ps));
-        }
-        return Expr::Call(Box::new(name), args);
+  let term0 = build_ast_from_term0(expair, ps);
+  let mut term;
+  if let Expr::LValue(lvalue) = term0 {
+    if let LValue::Sym(sym) = *lvalue {
+      if let Some(ex) = ps.define_map.get(&sym.0) {
+        term = ex.clone();
       } else {
-        if let LValue::Sym(sym) = name {
-          if let Some(ex) = ps.define_map.get(&sym.0) {
-            return ex.clone();
-          } else {
-            return Expr::Loc(SymLoc(sym, GlobalType::Unknown, 0));
-          }
-        } else {
-          return Expr::LValue(Box::new(name));
-        }
+        term = Expr::Loc(SymLoc(sym, GlobalType::Unknown, 0));
       }
+    } else {
+      term = Expr::LValue(lvalue);
+    }
+  } else {
+    term = term0;
+  }
+  while !pairs.is_empty() {
+    let mut func = pairs.next().unwrap().into_inner();
+    let mut args = Vec::new();
+    while let Some(arg) = func.next() {
+      args.push(build_ast_from_expr(arg.into_inner(), ps));
+    }
+    term = Expr::Call(Box::new(term), args);
+  }
+  return term;
+}
+  
+fn build_ast_from_term0(mut expair: Pair<Rule>, ps: &mut ParseState) -> Expr {
+  match expair.as_rule() {
+    Rule::LValue => {
+      let mut npair = expair.into_inner();
+      return Expr::LValue(Box::new(build_ast_from_lvalue(npair, ps)));
     }
     Rule::Word => {
       let word = build_ast_from_word(expair.into_inner());

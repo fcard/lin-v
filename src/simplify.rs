@@ -400,11 +400,11 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       expr_stmt.append(&mut unlets);
       return (expr_stmt, sn);
     }
-    Statement::Call(lvalue, args) => {
+    Statement::Call(expr, args) => {
       let mut new_stmt = Vec::new();
       let mut new_expr = Vec::new();
       let pn = sn;
-      let (sloc, mut func_stmt, n) = simplify_lvalue(*lvalue, ts, sn);
+      let (sloc, mut func_stmt, n) = simplify_expr(expr, ts, sn);
       sn = n;
       new_stmt.append(&mut func_stmt);
       for arg in args {
@@ -827,7 +827,7 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
     }
 
     Expr::Call(fname, args) => {
-      let (mut stmt, n) = simplify_body(vec![Statement::Call(fname, args)], ts, sn);
+      let (mut stmt, n) = simplify_body(vec![Statement::Call(*fname, args)], ts, sn);
       stmt.push(f(Expr::Ret(0)));
       return (stmt, n);
     }

@@ -2,14 +2,16 @@ use crate::ast::*;
 use crate::saved::*;
 use std::collections::{HashSet, HashMap};
 
+#[derive(Clone)]
 pub struct ClosureDef {
   name: Symbol,
   selv: Symbol,
   args: Vec<TypedSymbol>,
   captured: HashSet<Symbol>,
-  body: Expr
+  body: Vec<Statement>
 }
 
+#[derive(Clone)]
 struct ClsState {
   locals: HashMap<Symbol, Type>,
   globals: HashSet<Symbol>,
@@ -30,8 +32,95 @@ pub fn parse_closure(name: Symbol, selv: Symbol, params: Vec<TypedSymbol>, body:
     selv,
     args: params,
     captured: captured,
+    body: vec![Statement::Return(vec![body])],
+  };
+}
+
+pub fn parse_long_closure(name: Symbol, selv: Symbol, params: Vec<TypedSymbol>, body: Vec<Statement>) -> ClosureDef {
+  let mut captured = HashSet::new();
+  let mut locals = HashSet::new();
+  for TypedSymbol(_,name) in &params {
+    locals.insert(*name);
+  }
+  parse_closure_from_body(body.clone(), &mut locals, &mut captured);
+  return ClosureDef {
+    name,
+    selv,
+    args: params,
+    captured: captured,
     body,
   };
+}
+
+fn parse_closure_from_body(body: Vec<Statement>, locals: &mut HashSet<Symbol>, captured: &mut HashSet<Symbol>) {
+  for stmt in body {
+    match stmt {
+      Statement::If(cond, then, elsc) => {
+        parse_closure_from_boolean_expr(cond, locals, captured);
+        parse_closure_from_body(then, locals, captured);
+        parse_closure_from_body(elsc, locals, captured);
+      }
+      Statement::While(cond, body) => {
+        parse_closure_from_boolean_expr(cond, locals, captured);
+        parse_closure_from_body(body, locals, captured);
+      }
+      Statement::ForInt(name, from, to, body) => {
+        parse_closure_from_expr(from, locals, captured);
+        parse_closure_from_expr(to, locals, captured);
+        locals.insert(name);
+        parse_closure_from_body(body, locals, captured);
+        locals.remove(&name);
+      }
+      Statement::Let(name, expr) => {
+        parse_closure_from_expr(expr, locals, captured);
+        locals.insert(name.1);
+      }
+      Statement::LetBlock(name, expr, body) => {
+        parse_closure_from_expr(expr, locals, captured);
+        locals.insert(name.1);
+        parse_closure_from_body(body, locals, captured);
+        locals.remove(&name.1);
+      }
+      Statement::LetArray(name, t, _) => {
+        locals.insert(name.1);
+      }
+      Statement::LetBlockArray(name, _, _, body) => {
+        locals.insert(name.1);
+        parse_closure_from_body(body, locals, captured);
+        locals.remove(&name.1);
+      }
+      Statement::LetTemp(name, t) => {
+        locals.insert(name);
+      }
+      Statement::LetTempArray(name, t, _) => {
+        locals.insert(name);
+      }
+      Statement::Unlet(name) => {
+        locals.remove(&name);
+      }
+      Statement::Return(values) => {
+        for value in values {
+          parse_closure_from_expr(value, locals, captured);
+        }
+      }
+      Statement::Call(name, args) => {
+        for arg in args {
+          parse_closure_from_expr(arg, locals, captured);
+        }
+      }
+      Statement::System(_, args) => {
+        for arg in args {
+          parse_closure_from_expr(arg, locals, captured);
+        }
+      }
+      Statement::Assignment(_, _, expr) |
+      Statement::ArrayAssignment(_, _, _, expr) |
+      Statement::DerefArrayAssignment(_, _, _, expr) => {
+        parse_closure_from_expr(expr, locals, captured);
+      }
+      _ => {}
+    }
+  }
 }
 
 fn parse_closure_from_expr(ast: Expr, locals: &mut HashSet<Symbol>, captured: &mut HashSet<Symbol>) {
@@ -58,7 +147,7 @@ fn parse_closure_from_expr(ast: Expr, locals: &mut HashSet<Symbol>, captured: &m
       parse_closure_from_expr(*expr, locals, captured);
     }
     Expr::Call(name, args) => {
-      parse_closure_from_lvalue(*name, locals, captured);
+      parse_closure_from_expr(*name, locals, captured);
       for arg in args {
         parse_closure_from_expr(arg, locals, captured);
       }
@@ -185,20 +274,12 @@ fn integrate_closures_from_body(body: &Vec<Statement>, cls: &mut ClsState) {
         integrate_closures_from_body(&body, cls);
         cls.locals.remove(&name); 
       }
-      Statement::Let(name, Expr::Closure(cname)) => {
-        make_closure_structures(*cname, cls);
+      Statement::Let(name, expr) => {
+        integrate_closures_from_expr(&expr, cls);
         cls.locals.insert(name.1, name.0);
       }
-      Statement::Let(name, _) => {
-        cls.locals.insert(name.1, name.0);
-      }
-      Statement::LetBlock(name, Expr::Closure(cname), body) => {
-        make_closure_structures(*cname, cls);
-        cls.locals.insert(name.1, name.0);
-        integrate_closures_from_body(&body, cls);
-        cls.locals.remove(&name.1); 
-      }
-      Statement::LetBlock(name, _, body) => {
+      Statement::LetBlock(name, expr, body) => {
+        integrate_closures_from_expr(&expr, cls);
         cls.locals.insert(name.1, name.0);
         integrate_closures_from_body(&body, cls);
         cls.locals.remove(&name.1); 
@@ -234,10 +315,10 @@ fn integrate_closures_from_body(body: &Vec<Statement>, cls: &mut ClsState) {
           integrate_closures_from_expr(arg, cls);
         }
       }
-      Statement::Assignment(_, _, Expr::Closure(name)) |
-      Statement::ArrayAssignment(_, _, _, Expr::Closure(name)) |
-      Statement::DerefArrayAssignment(_, _, _, Expr::Closure(name)) => {
-        make_closure_structures(*name, cls);
+      Statement::Assignment(_, _, expr) |
+      Statement::ArrayAssignment(_, _, _, expr) |
+      Statement::DerefArrayAssignment(_, _, _, expr) => {
+        integrate_closures_from_expr(&expr, cls);
       }
       _ => {}
     }
@@ -245,7 +326,13 @@ fn integrate_closures_from_body(body: &Vec<Statement>, cls: &mut ClsState) {
 }
 
 fn make_closure_structures(name: Symbol, cls: &mut ClsState) {
-  let mut c = cls.closures.get_mut(&name).unwrap();
+  let locals = cls.locals.clone();
+  let mut c = cls.closures.get_mut(&name).unwrap().clone();
+  for TypedSymbol(t,n) in &c.args {
+    cls.locals.insert(*n, *t);
+  }
+  integrate_closures_from_body(&c.body, cls);
+  cls.locals = locals;
   let mut args = c.args.clone();
   let mut body = Vec::new();
   let mut fields = HashMap::new();
@@ -259,7 +346,7 @@ fn make_closure_structures(name: Symbol, cls: &mut ClsState) {
       body.push(Statement::Let(TypedSymbol(*t,*capsym), getfield));
     }
   }
-  body.push(Statement::Return(vec![c.body.clone()]));
+  body.append(&mut c.body);
   cls.functions.push(Function { name, args, body, saved: HashMap::new(), stack: Stack::new(), stack_size: 0 });
   cls.structs.push(StructDef { name, fields, field_order, size: 0 });
 }
@@ -291,7 +378,7 @@ fn integrate_closures_from_expr(ast: &Expr, cls: &mut ClsState) {
       integrate_closures_from_expr(&*expr, cls);
     }
     Expr::Call(name, args) => {
-      integrate_closures_from_lvalue(name, cls);
+      integrate_closures_from_expr(&*name, cls);
       for arg in args {
         integrate_closures_from_expr(arg, cls);
       }

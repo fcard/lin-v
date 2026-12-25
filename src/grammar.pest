@@ -76,7 +76,7 @@ UnsignedWordDecimal = @{ ( '1'..'9' ~ '0'..'9'{1,9} ) | '0'..'9' }
 UnsignedWordHexadecimal = @{ "0x" ~ ('0'..'9' | 'a'..'f' | 'A'..'F'){1,8} }
 UnsignedWordBinary = @{ "0b" ~ ("0" | "1"){1,32} }
 
-Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | DerefAssignment | Goto | Label | Return | FunctionCall | SystemCall }
+Statement = { IfStatement | WhileLoop | ForLoop | LetStatement | Assignment | DerefAssignment | Goto | Label | Return | SystemCall | FunctionDefinition | Block | (Expr ~ Break) }
 IfStatement = { "if " ~ BooleanExpr ~ Break ~ Statement* ~ (ElseIfClause | ElseClause | "end" ~ Break) }
 ElseIfClause = { "elseif" ~ BooleanExpr ~ Break ~ Statement* ~ (ElseIfClause | ElseClause | "end" ~ Break ) } 
 ElseClause = { "else" ~ Break ~ Statement* ~ "end" ~ Break }
@@ -89,18 +89,19 @@ LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
 ArraySize = { "[" ~ Word ~ "]" }
 Assignment = { LValue ~ (SingleAssignment | MultipleAssignment) }
 SingleAssignment = { AssignmentOperator ~ Expr ~ Break }
-MultipleAssignment = { ("," ~ LValue)+ ~ "=" ~ FunctionCall }
+MultipleAssignment = { ("," ~ LValue)+ ~ "=" ~ Expr ~ Break }
 LValue = { (Identifier | "(" ~ Deref ~ ")") ~ ("[" ~ Expr ~ "]")? ~ ("." ~ LValue)* }
 DerefAssignment = { "*" ~ Assignment }
 Return = { "return" ~ ((Expr ~ ",")* ~ Expr)? ~ Break }
 Goto = { "goto " ~ Identifier ~ Break }
 Label = { "label " ~ Identifier ~ Break }
-FunctionCall = { LValue ~ "(" ~ Args? ~ ")" ~ Break }
+FunctionCall = { Expr ~ Break }
 SystemCall = { "@" ~ Identifier ~ "(" ~ Args? ~ ")" ~ Break }
 Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
+Block = { "begin" ~ Break? ~ Statement* ~ "end" ~ Break }
 
-Expr = { StartsWithTerm | RefExpr | UnaryExpr | LValue | BooleanExpr | ArrayExpr }
+Expr = { StartsWithTerm | RefExpr | UnaryExpr | BooleanExpr | ArrayExpr }
 ArrayExpr = { ShortArrayExpr | LongArrayExpr }
 ShortArrayExpr = { "[[" ~ Expr ~ ";" ~ Word ~ "]]" }
 LongArrayExpr =  { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }
@@ -110,11 +111,10 @@ StartsWithTerm = { Term ~ BinaryExpr? }
 RefExpr = { "&" ~ LValue }
 BinaryExpr = { PUSH(ChainBooleanOperator | BinaryOperator | BooleanOperator | DotOperator) ~ Term ~ (PEEK ~ Term)* ~ DROP }
 UnaryExpr = { UnaryOperator ~ Expr }
-Term = { Word | IdentifierOrFunctionCall | ("(" ~ Expr ~ ")") | Deref | Malloc | SizeOf | Closure }
+Term = { (Word | LValue | ("(" ~ Expr ~ ")") | Deref | Malloc | SizeOf | Closure) ~ FunctionArgs* }
 BinaryOperator = { "+" | "-" | "*" | "/" | "%" | "<<" | ">>" | "|" | "&" }
 UnaryOperator = { "~" | "-" | "!" }
 DotOperator = { "." }
-IdentifierOrFunctionCall = { LValue ~ FunctionArgs? }
 FunctionArgs = { "(" ~ Args? ~ ")" }
 Deref = { "*" ~ LValue }
 Closure = { "|" ~ Params? ~ "|" ~ Expr }
@@ -123,7 +123,7 @@ BooleanExpr = { BinaryBooleanExpr | UnaryBooleanExpr | ChainBooleanExpr | Atomic
 BinaryBooleanExpr = { Term ~ BooleanOperator ~ Term }
 UnaryBooleanExpr = { "!" ~ AtomicBooleanExpr }
 ChainBooleanExpr = { AtomicBooleanExpr ~ ChainBooleanOperator ~ AtomicBooleanExpr }
-AtomicBooleanExpr = { BooleanLiteral | Identifier | ( "(" ~ BooleanExpr ~ ")" ) }
+AtomicBooleanExpr = { BooleanLiteral | LValue | ( "(" ~ BooleanExpr ~ ")" ) }
 BooleanLiteral = { "true" | "false" }
 BooleanOperator = { "<=" | ">=" | "<" | ">" | "==" | "!=" }
 ChainBooleanOperator = { "&&" | "||" }
@@ -146,4 +146,4 @@ STypePtrRef = { "&"* }
 STypePtrName = { "word" | "byte" | "w" | "b" | "function" | Identifier }
 
 
-Keyword = @{ ("reg" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }
+Keyword = @{ ("reg" | "return" | "else" | "elseif" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }

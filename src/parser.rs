@@ -180,11 +180,13 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
               body.push(build_ast_from_statement(npair.into_inner(), ps));
             }
             Rule::EOI => {}
+            Rule::COMMENT => {}
             _ => unreachable!()
           }
         }
         top.text.push(Function {
-          name, args, body, saved: HashMap::new(), stack: Stack::new(), stack_size: 0,
+          name, args, body, saved: HashMap::new(),
+          stack: Stack::new(), stack_size: 0, return_type: ReturnType::Unknown,
         });
       }
       Rule::EOI => {}

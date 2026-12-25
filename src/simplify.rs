@@ -1,15 +1,17 @@
 use crate::ast::*;
+use crate::return_type::{self, find_expr_type};
 use std::collections::HashMap;
 
 #[derive(Clone)]
 struct Types {
-  ts: HashMap<Symbol, Type>,
+  ts: return_type::Types<Type>,
   st: HashMap<Symbol, StructDef>,
+  fr: HashMap<Symbol, ReturnType>,
 }
 
 impl Types {
   fn new() -> Self {
-    Types { ts: HashMap::new(), st: HashMap::new() }
+    Types { ts: return_type::Types::new(HashMap::new()), st: HashMap::new(), fr: HashMap::new() }
   }
 
   fn insert(&mut self, sym: Symbol, t: Type) {
@@ -22,6 +24,14 @@ impl Types {
 
   fn get(&self, sym: &Symbol) -> Option<&Type> {
     self.ts.get(sym)
+  }
+
+  fn push(&mut self) {
+    self.ts.push();
+  }
+
+  fn pop(&mut self) {
+    self.ts.pop();
   }
 }
 
@@ -50,6 +60,10 @@ pub fn simplify(mut ast: Top, mut sn: usize) -> (Top, usize) {
   }
   for (s, def) in &ast.structs {
     types.st.insert(*s, def.clone());
+  }
+  types.ts.structs = types.st.clone();
+  for function in &ast.text {
+    types.ts.funcs.insert(function.name, function.return_type.clone());
   }
   for function in ast.text {
     let mut ts = types.clone();
@@ -177,8 +191,8 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       }
       let mut new_stmt = unlets.clone();
       let mut new_etmt = unlets.clone();
-      let (mut stmt, n) = simplify_body(body, ts, n);
-      let (mut etmt, n) = simplify_body(elsc, ts, n);
+      ts.push(); let (mut stmt, n) = simplify_body(body, ts, n); ts.pop();
+      ts.push(); let (mut etmt, n) = simplify_body(elsc, ts, n); ts.pop();
       new_stmt.append(&mut stmt);
       new_etmt.append(&mut etmt);
 
@@ -189,7 +203,6 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
 
       cond_stmt.push(Statement::If(cond, new_stmt, new_etmt));
       cond_stmt.append(&mut unlets);
-
 
       return (cond_stmt, n);
     }
@@ -212,8 +225,12 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       new_stmt.append(&mut unlets);
       new_stmt.push(Statement::Meta(Meta::EndLoop));
       new_stmt.push(Statement::Meta(Meta::EndScope));
-      return simplify_body(new_stmt, ts, n);
+      ts.push();
+      let r = simplify_body(new_stmt, ts, n);
+      ts.pop();
+      return r;
     }
+
     Statement::ForInt(name, from, to, mut body) => {
       let mut new_stmt = Vec::new();
       let to_reg = Symbol(sn);
@@ -227,6 +244,8 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
                      Box::new(Expr::Word(Word::Signed(1))))));
       new_stmt.push(Statement::LetTemp(name, TRW));
       new_stmt.push(Statement::LetTemp(to_reg, TRW));
+      ts.insert(name, TRW);
+      ts.insert(to_reg, TRW);
       new_stmt.append(&mut from_stmt);
       new_stmt.append(&mut to_stmt);
       new_stmt.push(Statement::Label(start));
@@ -532,6 +551,7 @@ fn simplify_expr(ast: Expr, ts: &mut Types, sn: usize) -> (SymLoc, Vec<Statement
       let mut k0 = Vec::new();
       let t = Type::Reg(lv.type_of(&ts.ts, &ts.st).global_type());
       let (mut k, n) = simplify_expr_with_reg(p, Expr::LValue(lv), ts, sn+1);
+      ts.insert(p, t);
       k0.push(Statement::LetTemp(p, t));
       k0.append(&mut k);
       return (SymLoc(p, t.global_type(), 0), k0, n);
@@ -539,10 +559,12 @@ fn simplify_expr(ast: Expr, ts: &mut Types, sn: usize) -> (SymLoc, Vec<Statement
   } else {
     let p = Symbol(sn);
     let mut k0 = Vec::new();
+    let gtype = find_expr_type(&ast, &ts.ts);
     let (mut k, n) = simplify_expr_with_reg(p, ast, ts, sn+1);
-    k0.push(Statement::LetTemp(p, TRW));
+    k0.push(Statement::LetTemp(p, Type::Reg(gtype)));
     k0.append(&mut k);
-    return (SymLoc(p, GlobalType::Word(0), 0), k0, n);
+    ts.insert(p, Type::Reg(gtype));
+    return (SymLoc(p, gtype, 0), k0, n);
   }
 }
 
@@ -596,7 +618,7 @@ fn simplify_expr_with_loc_reffield(loc: SymLoc, offset: i16, t: GlobalType, ast:
       }
     }
   });
-
+  ts.insert(Symbol(sn), Type::Reg(t));
   simplify_expr_with_fn(f, ast, ts, sn+1)
 }
 
@@ -929,7 +951,9 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
               }
             }
           });
-          return simplify_expr_with_fn(g, Expr::LValue(ll), ts, sn+1);
+          let (k, n) = simplify_expr_with_fn(g, Expr::LValue(ll), ts, sn+1);
+          update_types(&k, ts);
+          return (k, n);
         }
       }
     }
@@ -944,16 +968,30 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
   }
 }
 
+fn update_types(k: &Vec<Statement>, ts: &mut Types) {
+  for stmt in k {
+    match stmt {
+      Statement::LetTemp(n, t) => {
+        ts.insert(*n, *t);
+      }
+      Statement::Block(k1) => {
+        update_types(k1, ts);
+      }
+      _ => {}
+    }
+  }
+}
+
 fn simplify_expr_let_block(name: TypedSymbol, ast: Expr, body: Vec<Statement>, ts: &mut Types, sn: usize)
   -> (Symbol, Vec<Statement>, usize) {
   let mut k0 = Vec::new();
   let (mut m, n) = simplify_expr_with_reg(name.1, ast, ts, sn);
+  ts.insert(name.1, name.0);
   let (mut k, n) = simplify_body(body, ts, n);
   k0.push(Statement::LetTemp(name.1, name.0));
   k0.append(&mut m);
   k0.append(&mut k);
   k0.push(Statement::Unlet(name.1));
-  ts.insert(name.1, name.0);
   return (name.1, k0, n);
 }
 
@@ -1011,6 +1049,7 @@ fn simplify_expr_with_lvalue(lvalue: LValue, ast: Expr, ts: &mut Types, sn: usiz
           let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(refloc, ff.offset, ff.gtype, ast, ts, sn+1);
           p.append(&mut expr_stmt);
           p.push(Statement::Unlet(refsym));
+          ts.insert(refsym, Type::Reg(gt));
           return (symloc, p, n);
         } else {
           let (SymLoc(name, gt, offset), mut p, n) = simplify_expr(Expr::LValue(ll), ts, sn);

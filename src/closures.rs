@@ -347,7 +347,7 @@ fn make_closure_structures(name: Symbol, cls: &mut ClsState) {
     }
   }
   body.append(&mut c.body);
-  cls.functions.push(Function { name, args, body, saved: HashMap::new(), stack: Stack::new(), stack_size: 0 });
+  cls.functions.push(Function { name, args, body, saved: HashMap::new(), stack: Stack::new(), stack_size: 0, return_type: ReturnType::Unknown });
   cls.structs.push(StructDef { name, fields, field_order, size: 0 });
 }
 

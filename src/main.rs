@@ -13,6 +13,7 @@ mod simplify;
 mod saved;
 mod scope;
 mod compile;
+mod return_type;
 mod optimize;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {

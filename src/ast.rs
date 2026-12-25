@@ -1,4 +1,5 @@
 use crate::saved::*;
+use crate::return_type::*;
 use std::collections::HashMap;
 
 #[derive(Copy, Clone, Debug, PartialEq)]
@@ -18,6 +19,14 @@ pub struct Top {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub enum ReturnType {
+  Init,
+  Unknown,
+  Consistent(Vec<GlobalType>),
+  Inconsistent
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Function {
   pub name: Symbol,
   pub args: Vec<TypedSymbol>,
@@ -25,6 +34,7 @@ pub struct Function {
   pub saved: HashMap<Symbol,bool>,
   pub stack: Stack,
   pub stack_size: usize,
+  pub return_type: ReturnType,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -417,7 +427,7 @@ impl LValue {
     }
   }
 
-  pub fn type_of(&self, ts: &HashMap<Symbol, Type>, st: &HashMap<Symbol, StructDef>) -> Type {
+  pub fn type_of(&self, ts: &Types<Type>, st: &HashMap<Symbol, StructDef>) -> Type {
     match self {
       LValue::Sym(name) => {
         return *ts.get(name).unwrap_or(&Type::Reg(GlobalType::Word(0)));
@@ -440,7 +450,7 @@ impl LValue {
     }
   }
 
-  pub fn into_symloc(self, ts: &HashMap<Symbol, Type>, st: &HashMap<Symbol, StructDef>) -> SymLoc {
+  pub fn into_symloc(self, ts: &Types<Type>, st: &HashMap<Symbol, StructDef>) -> SymLoc {
     match self { 
       LValue::Sym(name) => {
         SymLoc(name, ts.get(&name).unwrap().global_type(), 0)
@@ -467,3 +477,44 @@ impl LValue {
     }
   }
 }
+
+impl ReturnType {
+  pub fn join(self, other: ReturnType) -> Self {
+    if self == other {
+      return self;
+    } else if self == ReturnType::Init {
+      return other;
+    } else if other == ReturnType::Init {
+      return self;
+    } else if self == ReturnType::Unknown || other == ReturnType::Unknown {
+      return ReturnType::Unknown;
+    } else {
+      return ReturnType::Inconsistent;
+    }
+  }
+  pub fn global_type(&self) -> GlobalType {
+    match self {
+      ReturnType::Init | ReturnType::Unknown | ReturnType::Inconsistent => GlobalType::Unknown,
+      ReturnType::Consistent(a) if a.is_empty() => GlobalType::Unknown,
+      ReturnType::Consistent(a) => a[0],
+    }
+  }
+}
+
+impl From<Type> for GlobalType {
+  fn from(x: Type) -> GlobalType {
+    return x.global_type();
+  }
+}
+
+impl<T: Copy+Into<GlobalType>> From<Option<&T>> for GlobalType
+where GlobalType: From<T> {
+  fn from(x: Option<&T>) -> GlobalType {
+    if let Some(y) = x {
+      return GlobalType::from(*y);
+    } else {
+      return GlobalType::Unknown;
+    }
+  }
+}
+

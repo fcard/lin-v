@@ -1,6 +1,7 @@
 use crate::ast::*;
 use crate::machine_ast::*;
 use std::collections::HashMap;
+use std::fmt::Debug;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Var {
@@ -12,12 +13,12 @@ pub enum Var {
 }
 
 #[derive(Clone, Debug, PartialEq)]
-pub struct Scope {
-  variables: HashMap<Symbol, Var>,
-  previous: Option<Box<Scope>>,
+pub struct Scope<T: Clone+Debug+PartialEq = Var> {
+  variables: HashMap<Symbol, T>,
+  previous: Option<Box<Scope<T>>>,
 }
 
-impl Scope {
+impl<T: Clone+Debug+PartialEq > Scope<T> {
   pub fn new() -> Self {
     return Scope {
       variables: HashMap::new(),
@@ -25,7 +26,7 @@ impl Scope {
     };
   }
 
-  pub fn get(&self, name: &Symbol) -> Option<&Var> {
+  pub fn get(&self, name: &Symbol) -> Option<&T> {
     if let Some(var) = self.variables.get(name) {
       return Some(var);
     } else if let Some(prev) = &self.previous {
@@ -35,15 +36,15 @@ impl Scope {
     }
   }
 
-  pub fn current(&self) -> HashMap<Symbol, Var> {
+  pub fn current(&self) -> HashMap<Symbol, T> {
     return self.variables.clone();
   }
 
-  pub fn insert(&mut self, name: Symbol, var: Var) {
+  pub fn insert(&mut self, name: Symbol, var: T) {
     self.variables.insert(name, var);
   }
 
-  pub fn remove(&mut self, name: &Symbol) -> Option<Var> {
+  pub fn remove(&mut self, name: &Symbol) -> Option<T> {
     return self.variables.remove(name);
   }
 
@@ -61,14 +62,14 @@ impl Scope {
     }
   }
 
-  pub fn push(self) -> Scope {
+  pub fn push(self) -> Self {
     return Scope {
       variables: HashMap::new(),
       previous: Some(Box::new(self))
     }
   }
 
-  pub fn pop(self) -> Option<Scope> {
+  pub fn pop(self) -> Option<Self> {
     return self.previous.and_then(|x| Some(*x));
   }
 }

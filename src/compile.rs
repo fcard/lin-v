@@ -7,6 +7,7 @@ use crate::struct_size::*;
 use crate::consts::*;
 use crate::optimize::*;
 use crate::scope::*;
+use crate::return_type::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -633,6 +634,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
   let (mut ast, symbol_map) = parse(src, PathBuf::from(path)).unwrap(); 
   find_struct_sizes(&mut ast);
   eval_consts(&mut ast);
+  find_return_types(&mut ast);
   let main = symbol_map.get("main").expect("cannot find main function");
   let (mut ast, mut symbol_n) = simplify(ast, symbol_map.len());
   let mut instructions = Instructions::new();

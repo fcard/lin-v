@@ -101,7 +101,7 @@ Args = _{ (Expr ~ ",")* ~ Expr }
 AssignmentOperator = @{ "=" | "+=" | "-=" | "*=" | "/=" | "<<=" | ">>=" | "|=" | "&=" }
 Block = { "begin" ~ Break? ~ Statement* ~ "end" ~ Break }
 
-Expr = { StartsWithTerm | RefExpr | UnaryExpr | BooleanExpr | ArrayExpr }
+Expr = { StartsWithTerm | RefExpr | UnaryExpr | BooleanExpr | ArrayExpr | String }
 ArrayExpr = { ShortArrayExpr | LongArrayExpr }
 ShortArrayExpr = { "[[" ~ Expr ~ ";" ~ Word ~ "]]" }
 LongArrayExpr =  { "[" ~ Expr ~ ("," ~ Expr)* ~ ","? ~ "]" }

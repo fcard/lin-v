@@ -26,6 +26,7 @@ struct ParseState {
   symbol_map: HashMap<String,usize>,
   define_map: HashMap<usize,Expr>,
   closures: HashMap<Symbol,ClosureDef>,
+  string_literals: Vec<(String, Symbol)>,
   current_path: PathBuf,
 }
 
@@ -34,9 +35,19 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   let mut symbol_map = HashMap::new();
   let mut define_map = HashMap::new();
   let mut closures = HashMap::new();
-  let mut parse_state = ParseState { symbol_map, define_map, closures, current_path: cpath };
+  let mut string_literals = Vec::new();
+  let mut parse_state = ParseState { symbol_map, define_map, closures, string_literals, current_path: cpath };
   let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new() };
   parse_file(src, &mut top, &mut parse_state);
+
+  for (strlit, sym) in parse_state.string_literals.clone() {
+    top.data.push(GlobalDef {
+      name: sym,
+      gtype: GlobalType::String(0),
+      value: GlobalValue::String(strlit),
+    });
+  }
+
   check_undefined_without_closures(&top, &parse_state.symbol_map);
   integrate_closures(&mut top, parse_state.closures);
   return Ok((top, parse_state.symbol_map));
@@ -489,6 +500,11 @@ fn build_ast_from_expr(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Expr {
   match expair.as_rule() {
     Rule::Expr => {
       return build_ast_from_expr(expair.into_inner(), ps);
+    }
+    Rule::String => {
+      let sym = get_symbol(format!("#string:{}", ps.string_literals.len()), ps);
+      ps.string_literals.push((build_ast_from_string(expair.into_inner()), sym));
+      return Expr::Loc(SymLoc(sym, GlobalType::String(0), 0));
     }
     Rule::LValue => {
       let name = build_ast_from_lvalue(expair.into_inner(), ps);

@@ -6,13 +6,15 @@ use std::collections::{HashMap,HashSet};
 struct Variables {
   scope: Scope<bool>,
   names: HashMap<Symbol, String>,
+  check_closures: bool,
 }
 
 impl Variables {
-  fn new() -> Self {
+  fn new(check_closures: bool) -> Self {
     Variables {
       scope: Scope::new(),
       names: HashMap::new(),
+      check_closures,
     }
   }
 
@@ -21,8 +23,10 @@ impl Variables {
   }
 
   fn check_existence(&self, sym: Symbol) {
-    if !self.scope.contains_key(&sym) {
-      panic!("variable \"{}\" is not defined", self.getname(sym));
+    if self.check_closures || !self.getname(sym).starts_with("#closure:") {
+      if !self.scope.contains_key(&sym) {
+        panic!("variable \"{}\" is not defined", self.getname(sym));
+      }
     }
   }
 
@@ -55,8 +59,17 @@ impl Variables {
   }
 }
 
+
 pub fn check_undefined(top: &Top, symbol_map: &HashMap<String, usize>) {
-  let mut vars = Variables::new();
+  check_undefined_w(top, symbol_map, true);
+}
+
+pub fn check_undefined_without_closures(top: &Top, symbol_map: &HashMap<String, usize>) {
+  check_undefined_w(top, symbol_map, false);
+}
+
+fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closures: bool) {
+  let mut vars = Variables::new(check_closures);
   for (name, id) in symbol_map {
     vars.names.insert(Symbol(*id), name.clone());
   }

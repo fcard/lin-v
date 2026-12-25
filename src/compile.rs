@@ -9,6 +9,7 @@ use crate::optimize::*;
 use crate::scope::*;
 use crate::check_undefined::*;
 use crate::return_type::*;
+use crate::type_inference::*;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
@@ -637,6 +638,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
   eval_consts(&mut ast);
   check_undefined(&ast, &symbol_map);
   find_return_types(&mut ast);
+  ast = infer_types(ast);
   let main = symbol_map.get("main").expect("cannot find main function");
   let (mut ast, mut symbol_n) = simplify(ast, symbol_map.len());
   let mut instructions = Instructions::new();

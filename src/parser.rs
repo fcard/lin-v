@@ -2,6 +2,7 @@ use pest::{Parser, iterators::*, error::*};
 use pest_derive::*;
 use crate::ast::*;
 use crate::closures::*;
+use crate::check_undefined::*;
 use crate::saved::*;
 use std::collections::HashMap;
 use std::fs::read_to_string;
@@ -36,6 +37,7 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   let mut parse_state = ParseState { symbol_map, define_map, closures, current_path: cpath };
   let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new() };
   parse_file(src, &mut top, &mut parse_state);
+  check_undefined_without_closures(&top, &parse_state.symbol_map);
   integrate_closures(&mut top, parse_state.closures);
   return Ok((top, parse_state.symbol_map));
 }
@@ -692,13 +694,13 @@ fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Ty
 
   let typ;
   if ntyp.is_empty() {
-    typ = Type::Stack(GlobalType::Word(0));
+    typ = Type::Stack(GlobalType::Unknown);
   } else {
     let a = ntyp.next().unwrap();
     if a.as_rule() == Rule::TypeBase {
       ntyp = a.into_inner();
       if ntyp.is_empty() {
-        typ = Type::Stack(GlobalType::Word(0));
+        typ = Type::Stack(GlobalType::Unknown);
       } else {
         let w = ntyp.next().unwrap();
         let r;
@@ -724,7 +726,7 @@ fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Ty
         if allowptr && let Some(rf) = r {
           reftype = parse_type(rf.as_str(), ps);
         } else {
-          reftype = GlobalType::Word(0);
+          reftype = GlobalType::Unknown;
         }
         typ = alloctype(reftype);
       }

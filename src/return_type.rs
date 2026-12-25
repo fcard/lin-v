@@ -261,13 +261,22 @@ pub fn find_return_types_in_body(body: &Vec<Statement>, ts: &mut Types) -> Retur
 
         r = r.join(r0);
       }
+
       Statement::Let(TypedSymbol(t,n), expr) => {
-        ts.insert(*n,t.global_type());
+        if t.global_type() == GlobalType::Unknown {
+          ts.insert(*n, find_expr_type(&expr,ts));
+        } else {
+          ts.insert(*n,t.global_type());
+        }
       }
 
       Statement::LetBlock(TypedSymbol(t,n), expr, body) => {
         ts.push();
-        ts.insert(*n,t.global_type());
+        if t.global_type() == GlobalType::Unknown {
+          ts.insert(*n, find_expr_type(&expr,ts));
+        } else {
+          ts.insert(*n,t.global_type());
+        }
         let r0 = find_return_types_in_body(&body, ts);
         ts.pop();
 
@@ -275,12 +284,20 @@ pub fn find_return_types_in_body(body: &Vec<Statement>, ts: &mut Types) -> Retur
       }
 
       Statement::LetArray(TypedSymbol(t,n), expr, _) => {
-        ts.insert(*n,t.global_type().sref());
+        if t.global_type() == GlobalType::Unknown {
+          ts.insert(*n, find_expr_type(&expr,ts));
+        } else {
+          ts.insert(*n,t.global_type().sref());
+        }
       }
 
       Statement::LetBlockArray(TypedSymbol(t,n), expr, _, body) => {
         ts.push();
-        ts.insert(*n,t.global_type().sref());
+        if t.global_type() == GlobalType::Unknown {
+          ts.insert(*n, find_expr_type(&expr,ts));
+        } else {
+          ts.insert(*n,t.global_type().sref());
+        }
         let r0 = find_return_types_in_body(&body, ts);
         ts.pop();
 
@@ -326,11 +343,15 @@ where GlobalType: From<T> {
     }
 
     Expr::Malloc(_) => {
-      return GlobalType::Word(0);
+      return GlobalType::Word(1);
     }
 
     Expr::SizeOf(_) => {
       return GlobalType::Word(0);
+    }
+
+    Expr::Array(elements) => {
+      return find_expr_type(&elements[0], ts).sref();
     }
 
     Expr::Call(cexpr,_) => {
@@ -347,7 +368,7 @@ where GlobalType: From<T> {
               }
               GlobalType::Function(fname,_) => {
                 if fname != Symbol(0) {
-                  return ts.funcs.get(&fname).unwrap().global_type();
+                  return ts.funcs.get(&fname).unwrap_or(&ReturnType::Consistent(vec![GlobalType::Unknown])).global_type();
                 } else {
                   return GlobalType::Word(0);
                 }

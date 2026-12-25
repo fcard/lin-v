@@ -14,6 +14,7 @@ mod saved;
 mod scope;
 mod compile;
 mod return_type;
+mod type_inference;
 mod check_undefined;
 mod optimize;
 

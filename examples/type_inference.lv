@@ -1,0 +1,20 @@
+function main
+  let x = 10
+  let y = &x
+  let z = simple_add
+  let u = curried_add
+
+  @println(x)
+  @println(*y)
+  @println(z(3,4))
+  @println(u(5)(6))
+end
+
+function simple_add(x,y)
+  return x + y
+end
+
+function curried_add(x)
+  return |y| x + y
+end
+

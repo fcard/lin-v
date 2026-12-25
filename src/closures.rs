@@ -1,5 +1,6 @@
 use crate::ast::*;
 use crate::saved::*;
+use crate::return_type::*;
 use std::collections::{HashSet, HashMap};
 
 #[derive(Clone)]
@@ -13,7 +14,7 @@ pub struct ClosureDef {
 
 #[derive(Clone)]
 struct ClsState {
-  locals: HashMap<Symbol, Type>,
+  locals: Types<Type>,
   globals: HashSet<Symbol>,
   closures: HashMap<Symbol, ClosureDef>,
   functions: Vec<Function>,
@@ -226,26 +227,31 @@ fn parse_closure_from_lvalue(ast: LValue, locals: &mut HashSet<Symbol>, captured
 }
 
 pub fn integrate_closures(top: &mut Top, closures: HashMap<Symbol, ClosureDef>) {
-  let mut globals = HashSet::new();
-  for global in &top.data {
-    globals.insert(global.name);
-  }
-  for global in &top.consts {
-    globals.insert(global.name);
-  }
   let mut cls = ClsState {
-    globals,
+    globals: HashSet::new(),
     closures,
-    locals: HashMap::new(),
+    locals: Types::new(top.structs.clone()),
     functions: Vec::new(),
     structs: Vec::new(),
   };
+  for global in &top.data {
+    cls.globals.insert(global.name);
+    cls.locals.insert(global.name, Type::Global(global.gtype));
+  }
+  for global in &top.consts {
+    cls.globals.insert(global.name);
+    cls.locals.insert(global.name, Type::Const(global.ctype));
+  }
   for function in &top.text {
-    cls.locals = HashMap::new();
+    cls.locals.insert(function.name, Type::Const(GlobalType::Function(function.name, 1)));
+  }
+  for function in &top.text {
+    cls.locals.push();
     for TypedSymbol(t,n) in &function.args {
       cls.locals.insert(*n, *t);
     }
     integrate_closures_from_body(&function.body, &mut cls);
+    cls.locals.pop();
   }
   for st in cls.structs {
     top.structs.insert(st.name, st);
@@ -260,36 +266,66 @@ fn integrate_closures_from_body(body: &Vec<Statement>, cls: &mut ClsState) {
     match stmt {
       Statement::If(cond, then, elsc) => {
         integrate_closures_from_boolean_expr(&cond, cls);
+        cls.locals.push(); 
         integrate_closures_from_body(&then, cls);
+        cls.locals.pop(); 
+        cls.locals.push(); 
         integrate_closures_from_body(&elsc, cls);
+        cls.locals.pop(); 
       }
       Statement::While(cond, body) => {
         integrate_closures_from_boolean_expr(&cond, cls);
+        cls.locals.push(); 
         integrate_closures_from_body(&body, cls);
+        cls.locals.pop(); 
       }
       Statement::ForInt(name, from, to, body) => {
         integrate_closures_from_expr(&from, cls);
         integrate_closures_from_expr(&to, cls);
+        cls.locals.push(); 
         cls.locals.insert(*name, Type::Reg(GlobalType::Word(0))); 
         integrate_closures_from_body(&body, cls);
-        cls.locals.remove(&name); 
+        cls.locals.pop(); 
       }
       Statement::Let(name, expr) => {
         integrate_closures_from_expr(&expr, cls);
-        cls.locals.insert(name.1, name.0);
+        if name.0.global_type() == GlobalType::Unknown {
+          let p = name.0.subs(find_expr_type(&expr, &mut cls.locals));
+          cls.locals.insert(name.1, p);
+        } else {
+          cls.locals.insert(name.1, name.0);
+        }
       }
       Statement::LetBlock(name, expr, body) => {
         integrate_closures_from_expr(&expr, cls);
-        cls.locals.insert(name.1, name.0);
+        cls.locals.push(); 
+        if name.0.global_type() == GlobalType::Unknown {
+          let p = name.0.subs(find_expr_type(&expr, &mut cls.locals));
+          cls.locals.insert(name.1, p);
+        } else {
+          cls.locals.insert(name.1, name.0);
+        }
         integrate_closures_from_body(&body, cls);
-        cls.locals.remove(&name.1); 
+        cls.locals.pop(); 
       }
-      Statement::LetArray(name, t, _) => {
-        cls.locals.insert(name.1, name.0.sref());
+      Statement::LetArray(name, expr, _) => {
+        if name.0.global_type() == GlobalType::Unknown {
+          let p = name.0.subs(find_expr_type(&expr, &mut cls.locals));
+          cls.locals.insert(name.1, p);
+        } else {
+          cls.locals.insert(name.1, name.0.sref());
+        }
       }
-      Statement::LetBlockArray(name, _, _, body) => {
-        cls.locals.insert(name.1, name.0.sref());
+      Statement::LetBlockArray(name, expr, _, body) => {
+        cls.locals.push(); 
+        if name.0.global_type() == GlobalType::Unknown {
+          let p = name.0.subs(find_expr_type(&expr, &mut cls.locals));
+          cls.locals.insert(name.1, p);
+        } else {
+          cls.locals.insert(name.1, name.0.sref());
+        }
         integrate_closures_from_body(&body, cls);
+        cls.locals.pop(); 
       }
       Statement::LetTemp(name, t) => {
         cls.locals.insert(*name, *t);
@@ -298,7 +334,7 @@ fn integrate_closures_from_body(body: &Vec<Statement>, cls: &mut ClsState) {
         cls.locals.insert(*name, t.sref());
       }
       Statement::Unlet(name) => {
-        cls.locals.remove(&name); 
+        //cls.locals.remove(&name); 
       }
       Statement::Return(values) => {
         for value in values {
@@ -340,10 +376,15 @@ fn make_closure_structures(name: Symbol, cls: &mut ClsState) {
   args.insert(0, TypedSymbol(Type::Reg(GlobalType::Struct(name, 1)), c.selv));
   for capsym in &c.captured {
     if let Some(t) = cls.locals.get(capsym) {
-      field_order.push(*capsym);
-      fields.insert(*capsym, Field { gtype: t.global_type(), offset: 0 });
-      let getfield = Expr::LValue(Box::new(LValue::Dot(Box::new(LValue::Sym(c.selv)), *capsym)));
-      body.push(Statement::Let(TypedSymbol(*t,*capsym), getfield));
+      match t {
+        Type::Reg(_) | Type::Stack(_) => {
+          field_order.push(*capsym);
+          fields.insert(*capsym, Field { gtype: t.global_type(), offset: 0 });
+          let getfield = Expr::LValue(Box::new(LValue::Dot(Box::new(LValue::Sym(c.selv)), *capsym)));
+          body.push(Statement::Let(TypedSymbol(*t,*capsym), getfield));
+        }
+        _ => {}
+      }
     }
   }
   body.append(&mut c.body);

@@ -381,6 +381,15 @@ impl Type {
     }
   }
 
+  pub fn subs(self, newgt: GlobalType) -> Type {
+    match self {
+      Type::Reg(gt) => Type::Reg(newgt),
+      Type::Stack(gt) => Type::Stack(newgt),
+      Type::Global(gt) => Type::Global(newgt),
+      Type::Const(gt) => Type::Const(newgt),
+    }
+  }
+
   pub fn deref(self) -> Type {
     match self {
       Type::Reg(gt) => Type::Reg(gt.deref()),

@@ -38,22 +38,23 @@ $ cargo build --release
 ```
 It will be generated in the directory `target/release`
 Run it like so:
-```
+```sh
 $ ./target/release/lin-v <INPUT-FILES> -o <OUTPUT-FILE>
-$ ./target/release/lin-v <INPUT-FILES> # to output to stdout
+$ ./target/release/lin-v <INPUT-FILES> -o <OUTPUT-FILE>
+$ ./target/release/lin-v -i <INPUT-FILE> # to run the code using the built-in interpreter
 ```
 Alternatively, run the project directly with
-```
+```sh
 $ cargo run --release -- <INPUT-FILES> -o <OUTPUT-FILE>
 $ cargo run --release -- <INPUT-FILES>
+$ cargo run --release -- -i <INPUT-FILE>
 ```
 
-Use the [RARS simulator](https://github.com/TheThirdOne/rars) to assemble and run the code.
+The code is also compatible with the [RARS simulator](https://github.com/TheThirdOne/rars).
 ```
 $ ./target/release/lin-v input.lv -o output.asm
 $ java -jar rars1_6.jar output.asm
 ```
-Alternatively, copy the contents of the output file into the RARS GUI and execute it there.
 
 ## Features
 
@@ -73,5 +74,5 @@ Alternatively, copy the contents of the output file into the RARS GUI and execut
 
 # Long-Term Goals
 
-* Make own assembler and maybe even simulator to no longer depend on RARS
+* Add more features to the interpreter to match RARS/MARS
 * Support for other targets

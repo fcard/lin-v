@@ -1,0 +1,21 @@
+#[notest]
+const &word GRAPHICS = 0x40001000
+const &word WINDOW_OPEN = 0x40000000
+global word COLORS = [0xff00ff00, 0xffff0000, 0xff0000ff, 0xff00ffff]
+
+function main
+  @window:new(200, 150, 4000)
+  let reg color_index = 0
+  
+  while *WINDOW_OPEN == 1
+    let reg color = COLORS[color_index & 3]
+    for j from 0 to 149
+      for i from 0 to 199
+        GRAPHICS[i + (j*200)] = color
+      end
+    end
+    color_index += 1
+    @sleep(2000)
+  end
+end
+

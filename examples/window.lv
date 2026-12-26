@@ -1,0 +1,4 @@
+#[notest]
+function main
+  @window:new(800, 600)
+end

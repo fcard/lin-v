@@ -152,6 +152,10 @@ pub enum Statement {
 pub enum SystemFunction {
   Print,
   PrintLn,
+  FastCopy,
+  Sleep,
+  WindowNew,
+  WindowClose,
   Exit,
   Malloc,
 }

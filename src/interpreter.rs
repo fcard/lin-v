@@ -1,6 +1,24 @@
 use crate::machine_ast::*;
 use crate::ast::Symbol;
 use std::collections::HashMap;
+use std::time::Duration;
+use std::thread::{self, sleep};
+
+#[cfg(feature = "graphics")]
+use pollster::FutureExt;
+
+#[cfg(feature = "graphics")]
+use std::sync::{Arc, Mutex, mpsc::{channel, Sender, Receiver}};
+
+#[cfg(feature = "graphics")]
+use std::pin::Pin;
+
+
+#[cfg(feature = "graphics")]
+use std::future::Future;
+
+#[cfg(feature = "graphics")]
+use crate::graphics::*;
 
 type LabelMap = HashMap<Symbol, usize>;
 
@@ -56,6 +74,15 @@ enum CInstruction {
 
 
 pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
+  let (tx, rx) = channel();
+  let handle = thread::spawn(|| interpret_inner(text, data, tx));
+  if let Ok((w, h, sc, graphics_memory)) = rx.recv() {
+    graphics_main(w, h, sc, graphics_memory).block_on();
+  }
+  handle.join();
+}
+
+pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: Sender<(u32, u32, u32, Arc<Mutex<Vec<i32>>>)>) {
   const INSTRUCTION_START: usize = 16777216;
   const MASK: [i32; 4] = [0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000u32 as i32];
   const SHIFT: [i32; 4] = [0, 8, 16, 24];
@@ -65,6 +92,12 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
   let mut memory = vec![0i32; 4194304];
   let mut instructions = vec![CInstruction::Blank; 1048576];
   let mut io_memory = vec![0i32; 16384];
+
+  #[cfg(feature = "graphics")]
+  let mut graphics_memory: Option<Arc<Mutex<Vec<i32>>>> = None;
+
+  #[cfg(feature = "graphics")]
+  let mut window_future: Option<Pin<Box<dyn Future<Output = ()>>>> = None;
 
   let mut ndata = Vec::new();
   for directive in data {
@@ -304,10 +337,114 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
             heap += size;
           }
           10 => {
+            #[cfg(feature = "graphics")]
             return;
           }
           11 => {
             print!("{}", (registers[10] as u8) as char);
+          }
+
+          32 => {
+            let d = registers[10] as u32;
+            sleep(Duration::new((d as u64) / 1000, (d % 1000) * 1000_0000));
+          }
+
+          300 => {
+            let a = registers[10] as usize;
+            let b = registers[11] as usize;
+            let n = registers[12] as usize;
+
+            #[cfg(feature = "graphics")]
+            if a >= 0x4000_0000 && a < 0xffff_0000 && let Some(gm) = &graphics_memory {
+              if b >= 0x4000_0000 && b < 0xffff_0000 {
+                let k0 = (a - 0x4000_0000) >> 2;
+                let k1 = (b - 0x4000_0000) >> 2;
+                let mut mem = gm.lock().unwrap();
+                for i in 0..n {
+                  mem[k0+i] = mem[k1+i];
+                }
+              } else if b >= 0xffff_0000 {
+                let k0 = (a - 0x4000_0000) >> 2;
+                let k1 = (b & 0x0000_ffff) >> 2;
+                let mut mem = gm.lock().unwrap();
+                for i in 0..n {
+                  mem[k0+i] = io_memory[k1+i];
+                }
+              } else {
+                let k0 = (a - 0x4000_0000) >> 2;
+                let k1 = b >> 2;
+                let mut mem = gm.lock().unwrap();
+                for i in 0..n {
+                  mem[k0+i] = memory[k1+i];
+                }
+              }
+              continue;
+            } else if b >= 0x4000_0000 && b < 0xffff_0000 && let Some(gm) = &graphics_memory {
+              if a >= 0xffff_0000 {
+                let k0 = (a & 0x0000_ffff) >> 2;
+                let k1 = (b - 0x4000_0000) >> 2;
+                let mut mem = gm.lock().unwrap();
+                for i in 0..n {
+                  io_memory[k0+i] = mem[k1+i];
+                }
+              } else {
+                let k0 = a >> 2;
+                let k1 = (b - 0x4000_0000) >> 2;
+                let mem = gm.lock().unwrap();
+                for i in 0..n {
+                  memory[k0+i] = mem[k1+i];
+                }
+              }
+              continue;
+            }
+
+            if a >= 0xffff_0000 {
+              if b >= 0xffff_0000 {
+                let k0 = (a & 0x0000_ffff) >> 2;
+                let k1 = (b & 0x0000_ffff) >> 2;
+                for i in 0..n {
+                  io_memory[k0+i] = io_memory[k1+i];
+                }
+              } else {
+                let k0 = (a & 0x0000_ffff) >> 2;
+                let k1 = b >> 2;
+                for i in 0..n {
+                  io_memory[k0+i] = memory[k1+i];
+                }
+              }
+            } else {
+              if b >= 0xffff_0000 {
+                let k0 = a >> 2;
+                let k1 = (b & 0x0000_ffff) >> 2;
+                for i in 0..n {
+                  memory[k0+i] = io_memory[k1+i];
+                }
+              } else {
+                let k0 = a >> 2;
+                let k1 = b >> 2;
+                for i in 0..n {
+                  memory[k0+i] = memory[k1+i];
+                }
+              }
+            }
+          }
+
+          #[cfg(feature = "graphics")]
+          n @ 128..256 => {
+            match n-128 {
+              0 => {
+                if registers[10] > 0 && registers[11] > 0 && graphics_memory.is_none() {
+                  let sz = (registers[10] * registers[11] + 4096) as usize; 
+                  let mut gm = vec![0i32; sz];
+                  gm[0] = 1;
+
+                  let gp = Arc::new(Mutex::new(gm));
+                  graphics_memory = Some(Arc::clone(&gp));
+                  tx.send((registers[10] as u32, registers[11] as u32, registers[12] as u32, gp));
+                }
+              }
+              _ => {}
+            }
           }
           _ => {}
         }
@@ -328,6 +465,15 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
       }
       CInstruction::LB(r0, r1, imm) => {
         let k = (registers[r1] + imm) as usize;
+
+        #[cfg(feature = "graphics")]
+        if k < 0xffff0000 && k >= 0x40000000 && let Some(gm) = &graphics_memory { 
+          let m = gm.lock().unwrap();
+          let k0 = k - 0x40000000;
+          registers[r0] = (m[k0>>2] & MASK[k0&3]) >> SHIFT[k0&3];
+          continue;
+        }
+
         if k >= 0xffff0000 {
           let k0 = k & 0xffff;
           registers[r0] = (io_memory[k0>>2] & MASK[k0&3]) >> SHIFT[k0&3];
@@ -340,6 +486,15 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
       }
       CInstruction::LW(r0, r1, imm) => {
         let k = (registers[r1] + imm) as usize;
+
+        #[cfg(feature = "graphics")]
+        if k < 0xffff0000 && k >= 0x40000000 && let Some(gm) = &graphics_memory { 
+          let m = gm.lock().unwrap();
+          let k0 = k - 0x40000000;
+          registers[r0] = m[k0>>2];
+          continue;
+        }
+
         if k >= 0xffff0000 {
           let k0 = k & 0xffff;
           registers[r0] = io_memory[k0>>2];
@@ -373,6 +528,15 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
       }
       CInstruction::SB(r0, r1, imm) => {
         let k = (registers[r1] + imm) as usize;
+
+        #[cfg(feature = "graphics")]
+        if k < 0xffff0000 && k >= 0x40000000 && let Some(gm) = &graphics_memory { 
+          let mut m = gm.lock().unwrap();
+          let k0 = k - 0x40000000;
+          m[k0>>2] = (m[k0>>2] & !MASK[k0&3]) | (registers[r0] << SHIFT[k0&3]);
+          continue;
+        }
+
         if k >= 0xffff0000 {
           let k0 = k & 0xffff;
           io_memory[k0>>2] = (io_memory[k0>>2] & !MASK[k0&3]) | (registers[r0] << SHIFT[k0&3]);
@@ -385,6 +549,15 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
       }
       CInstruction::SW(r0, r1, imm) => {
         let k = (registers[r1] + imm) as usize;
+
+        #[cfg(feature = "graphics")]
+        if k < 0xffff0000 && k >= 0x40000000 && let Some(gm) = &graphics_memory { 
+          let mut m = gm.lock().unwrap();
+          let k0 = k - 0x40000000;
+          m[k0>>2] = registers[r0];
+          continue;
+        }
+
         if k >= 0xffff0000 {
           let k0 = k & 0xffff;
           io_memory[k0>>2] = registers[r0];

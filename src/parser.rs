@@ -158,7 +158,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
           "function" => GlobalType::Function(Symbol(0),0),
           "closure" => GlobalType::Closure(Symbol(0),0),
           _ => {
-            let refstr = ntyp.as_str().strip_prefix("&").unwrap();
+            let refstr = ntyp.as_str().trim_start_matches("&");
             let refcnt = ntyp.as_str().len() - refstr.len();
             match refstr {
               "w" | "word" => GlobalType::Word(refcnt),
@@ -254,19 +254,45 @@ fn build_ast_from_string(mut pair: Pairs<Rule>) -> String {
 }
 
 fn build_ast_from_word_array(mut pair: Pairs<Rule>) -> Vec<Word> {
-  let mut words = Vec::new();
-  while let Some(word) = pair.next() {
-    words.push(build_ast_from_word(word.into_inner()));
+  let mut p = pair.next().unwrap();
+  if p.as_rule() == Rule::WordArrayElems {
+    pair = p.into_inner();
+    let mut words = Vec::new();
+    while let Some(word) = pair.next() {
+      words.push(build_ast_from_word(word.into_inner()));
+    }
+    return words;
+  } else {
+    pair = p.into_inner();
+    let elem = build_ast_from_word(pair.next().unwrap().into_inner());
+    let size = build_ast_from_word(pair.next().unwrap().into_inner());
+    let words = match size {
+      Word::Unsigned(n) => vec![elem; n as usize],
+      Word::Signed(n)   => vec![elem; n as usize],
+    };
+    return words;
   }
-  return words;
 }
 
 fn build_ast_from_byte_array(mut pair: Pairs<Rule>) -> Vec<Byte> {
-  let mut bytes = Vec::new();
-  while let Some(byte) = pair.next() {
-    bytes.push(build_ast_from_byte(byte.into_inner()));
+  let mut p = pair.next().unwrap();
+  if p.as_rule() == Rule::ByteArrayElems {
+    pair = p.into_inner();
+    let mut bytes = Vec::new();
+    while let Some(byte) = pair.next() {
+      bytes.push(build_ast_from_byte(byte.into_inner()));
+    }
+    return bytes;
+  } else {
+    pair = p.into_inner();
+    let elem = build_ast_from_byte(pair.next().unwrap().into_inner());
+    let size = build_ast_from_word(pair.next().unwrap().into_inner());
+    let bytes = match size {
+      Word::Unsigned(n) => vec![elem; n as usize],
+      Word::Signed(n)   => vec![elem; n as usize],
+    };
+    return bytes;
   }
-  return bytes;
 }
 
 fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> Statement {
@@ -450,6 +476,10 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
       let sname = match name.as_str() {
         "print" => SystemFunction::Print,
         "println" => SystemFunction::PrintLn,
+        "fastcopy" => SystemFunction::FastCopy,
+        "sleep" => SystemFunction::Sleep,
+        "window:new" => SystemFunction::WindowNew,
+        "window:close" => SystemFunction::WindowClose,
         "exit" => SystemFunction::Exit,
         _ => panic!("invalid system function name")
       };
@@ -748,7 +778,7 @@ fn build_ast_from_typed_ident(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> Ty
       }
     } else {
       let styp = a.as_str().strip_prefix("st:").unwrap();
-      let rtyp = styp.strip_prefix("&").unwrap_or(styp);
+      let rtyp = styp.trim_start_matches("&");
       let rcnt = styp.len() - rtyp.len();
       let tsym = get_symbol(String::from(rtyp), ps);
       typ = Type::Stack(GlobalType::Struct(tsym, rcnt));
@@ -892,7 +922,7 @@ fn shift_lvalue_recursion(left: LValue, right: LValue) -> LValue {
 }
 
 fn parse_type(type_str: &str, ps: &mut ParseState) -> GlobalType {
-  let without_ref = type_str.strip_prefix("&").unwrap_or(type_str);
+  let without_ref = type_str.trim_start_matches("&");
   let refcount = type_str.len() - without_ref.len();
   let gtype = match without_ref {
     "word" => GlobalType::Word(refcount),

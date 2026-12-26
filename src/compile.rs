@@ -85,8 +85,6 @@ impl Value {
       Word::Unsigned(n) => {
         if n < 2048 {
           return Value::Immediate(n as i16);
-        } else if n < 4096 {
-          return Value::Immediate((n as i16) - 4096);
         } else if n < 2147483648 {
           return Value::Word(n as i32);
         } else {
@@ -667,7 +665,7 @@ pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol
         for w in words {
           match w {
             Word::Signed(i) => ws.push(i),
-            Word::Unsigned(i) => ws.push(i32::try_from(i).unwrap()),
+            Word::Unsigned(i) => ws.push(i as i32),
           }
         }
         data_res.push(Directive::Word(name, ws));
@@ -970,12 +968,23 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         let vx = ls.variables.get(&value).cloned().unwrap();
         
         let Var::LocalReg(ra,_) = ax else { panic!("lowering failed"); };
-        let Var::LocalReg(rv,_) = vx else { panic!("lowering failed"); };
-
-        if at.deref().size(&ls.structs) == 1 {
-          result.push(Instruction::SB(rv, ra, i as i16));
+        if let Var::LocalReg(rv,_) = vx {
+          if at.deref().size(&ls.structs) == 1 {
+            result.push(Instruction::SB(rv, ra, i as i16));
+          } else {
+            result.push(Instruction::SW(rv, ra, 4*(i as i16)));
+          }
         } else {
-          result.push(Instruction::SW(rv, ra, 4*(i as i16)));
+          let sza = at.deref().size(&ls.structs);
+          let vvx = Value::Var(SymLoc(value, vt, vo), vx);
+          ls.with_register(&mut result, |r,rt| {
+            let rv = vvx.into_register(Some(rt), r);
+            if sza == 1 {
+              r.push(Instruction::SB(rv, ra, i as i16));
+            } else {
+              r.push(Instruction::SW(rv, ra, 4*(i as i16)));
+            }
+          });
         }
       }
 
@@ -1656,6 +1665,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
       Statement::System(name, args) => {
         use Register::*;
         let mut areg = vec![A6, A5, A4, A3, A2, A1, A0];
+        let argcount = args.len();
         let mut itargs = args.into_iter();
         let mut first_arg_type = None;
         while let Some(value) = itargs.next() {
@@ -1691,6 +1701,34 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             result.push(Instruction::AddI(A7, Zero, 10));
             result.push(Instruction::ECall);
           }
+
+          SystemFunction::WindowNew => {
+            if argcount < 3 {
+              result.push(Instruction::AddI(A2, Zero, 1000));
+            }
+            result.push(Instruction::AddI(A7, Zero, 128));
+            result.push(Instruction::ECall);
+          }
+
+          SystemFunction::WindowClose => {
+            result.push(Instruction::AddI(A7, Zero, 129));
+            result.push(Instruction::ECall);
+          }
+
+          SystemFunction::Sleep => {
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 32));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::FastCopy => {
+            if argcount == 3 {
+              result.push(Instruction::AddI(A7, Zero, 300));
+              result.push(Instruction::ECall);
+            }
+          }
+
           SystemFunction::PrintLn => {
             match first_arg_type.expect("@println requires one argument") {
               GlobalType::String(0) => {
@@ -1707,8 +1745,10 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             result.push(Instruction::ECall);
           }
           SystemFunction::Malloc => {
-            result.push(Instruction::AddI(A7, Zero, 9));
-            result.push(Instruction::ECall);
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 9));
+              result.push(Instruction::ECall);
+            }
           }
         }
       }

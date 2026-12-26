@@ -212,16 +212,17 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let mut new_stmt = vec![Statement::Meta(Meta::StartScope), Statement::Meta(Meta::StartLoop)];
       let start = Symbol(sn);
       let end = Symbol(sn+1);
-      let (cond, mut cond_stmt, n) = simplify_boolean_expr(condition, ts, sn+2);
+      let n = sn+2;
+      //let (cond, mut cond_stmt, n) = simplify_boolean_expr(condition, ts, sn+2);
       let mut unlets = Vec::new();
       for i in (sn+2)..n {
         unlets.push(Statement::Unlet(Symbol(i)));
       }
-      new_stmt.append(&mut cond_stmt);
-      new_stmt.push(Statement::If(BooleanExpr::Not(Box::new(cond.clone())), vec![Statement::Goto(end)], vec![]));
+      //new_stmt.append(&mut cond_stmt);
+      new_stmt.push(Statement::If(BooleanExpr::Not(Box::new(condition.clone())), vec![Statement::Goto(end)], vec![]));
       new_stmt.push(Statement::Label(start));
       new_stmt.append(&mut body);
-      new_stmt.push(Statement::If(cond, vec![Statement::Goto(start)], vec![]));
+      new_stmt.push(Statement::If(condition, vec![Statement::Goto(start)], vec![]));
       new_stmt.push(Statement::Label(end));
       new_stmt.append(&mut unlets);
       new_stmt.push(Statement::Meta(Meta::EndLoop));

@@ -20,6 +20,9 @@ mod check_undefined;
 mod optimize;
 mod interpreter;
 
+#[cfg(feature = "graphics")]
+mod graphics;
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let src = "
     function main(x,y)

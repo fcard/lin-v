@@ -38,14 +38,14 @@ WHITESPACE = _{ " " | "\t" | "\r" }
 
 COMMENT = _{ "#" ~ (!"\n" ~ ANY)* ~ "\n" }
 
-WordArray = { "[" ~ (Word ~ ",")* ~ Word ~ ","? ~ "]" }
-ByteArray = { "[" ~ (Byte ~ ",")* ~ Byte ~ ","? ~ "]" }
+WordArray = { WordArrayShort | WordArrayElems }
+ByteArray = { ByteArrayShort | ByteArrayElems }
 
 WordArrayElems = { "[" ~ (Word ~ ",")* ~ Word ~ ","? ~ "]" }
 ByteArrayElems = { "[" ~ (Byte ~ ",")* ~ Byte ~ ","? ~ "]" }
 
 WordArrayShort = { "[[" ~ Word ~ ";" ~ Word ~ "]]" }
-ByteArrayShort = { "[[" ~ Byte ~ ";" ~ Byte ~ "]]" }
+ByteArrayShort = { "[[" ~ Byte ~ ";" ~ Word ~ "]]" }
 
 String = ${ "\"" ~ StringInner ~ "\"" }
 StringInner = @{ StringChar* }

@@ -9,7 +9,7 @@ global word COLORS_D = [[0xff00ffff; 480000]]
 function main
   @window:new(800, 600)
   let reg color_index = 0
-  let &&word colors[4] = [COLORS_A, COLORS_B, COLORS_C, COLORS_D]
+  let &word colors[4] = [COLORS_A, COLORS_B, COLORS_C, COLORS_D]
   
   while *WINDOW_OPEN == 1
     let reg color_array = colors[color_index & 3]

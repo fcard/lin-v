@@ -11,6 +11,16 @@ use pollster::FutureExt;
 use std::sync::{Arc, Mutex, mpsc::{channel, Sender, Receiver}};
 
 #[cfg(feature = "graphics")]
+type SenderP = Sender<(u32, u32, u32, Arc<Mutex<Vec<i32>>>)>;
+
+#[cfg(not(feature = "graphics"))]
+type SenderP = ();
+
+
+#[cfg(not(feature = "graphics"))]
+use std::sync::mpsc::{channel, Sender, Receiver};
+
+#[cfg(feature = "graphics")]
 use std::pin::Pin;
 
 
@@ -73,6 +83,7 @@ enum CInstruction {
 }
 
 
+#[cfg(feature = "graphics")]
 pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
   let (tx, rx) = channel();
   let handle = thread::spawn(|| interpret_inner(text, data, tx));
@@ -82,7 +93,12 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
   handle.join();
 }
 
-pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: Sender<(u32, u32, u32, Arc<Mutex<Vec<i32>>>)>) {
+#[cfg(not(feature = "graphics"))]
+pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
+  interpret_inner(text, data, ());
+}
+
+pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP) {
   const INSTRUCTION_START: usize = 16777216;
   const MASK: [i32; 4] = [0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000u32 as i32];
   const SHIFT: [i32; 4] = [0, 8, 16, 24];
@@ -337,7 +353,6 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: Sender<
             heap += size;
           }
           10 => {
-            #[cfg(feature = "graphics")]
             return;
           }
           11 => {

@@ -1,4 +1,4 @@
-#[notest]
+#notest
 const &word GRAPHICS = 0x40001000
 const &word WINDOW_OPEN = 0x40000000
 global word COLORS_A = [[0xff00ff00; 480000]]

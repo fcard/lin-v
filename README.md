@@ -1,6 +1,6 @@
 # LIN-V
 
-A compiler for the **lin-v** language to RISC-V assembly that is runnable on the RARS simulator.
+A compiler and interpreter for the **lin-v** language. Compiles to RISC-V assembly that is runnable on the RARS simulator, but it can also independently run code.
 For educational purposes mainly.
 
 ## Example Code

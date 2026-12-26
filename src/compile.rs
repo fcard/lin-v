@@ -889,12 +889,14 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           panic!("cannot index non-pointer");
         }
 
+        let szt = t.deref().size(&ls.structs);
+
         match nx {
           Var::LocalReg(rd, _) => {
             ls.with2_register(&mut result, |r,rt1,rt2| {
               let ri = vix.into_register(Some(rt1), r);
               let rv = vvx.into_register(Some(rt2), r);
-              if !t.is_byte_pointer() {
+              if szt != 1 {
                 r.push(Instruction::SLLI(rt1, ri, 2));
                 r.push(Instruction::Add(rt1, rd, rt1));
                 r.push(Instruction::SW(rv, rt1, 0));
@@ -910,7 +912,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::LW(rt2, Register::SP, s+offset));
               let ri = vix.into_register(Some(rt1), r);
 
-              if !t.is_byte_pointer() {
+              if szt != 1 {
                 r.push(Instruction::SLLI(rt1, ri, 2));
                 r.push(Instruction::Add(rt1, rt2, rt1));
                 let rv = vvx.into_register(Some(rt2), r);
@@ -928,7 +930,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               r.push(Instruction::LA(rt2, name, offset));
               let ri = vix.into_register(Some(rt1), r);
 
-              if !t.is_byte_pointer() {
+              if szt != 1 {
                 r.push(Instruction::SLLI(rt1, ri, 2));
                 r.push(Instruction::Add(rt1, rt2, rt1));
               } else {
@@ -945,7 +947,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               let ra = vax.into_register(Some(rt2), r);
               let ri = vix.into_register(Some(rt1), r);
 
-              if !t.is_byte_pointer() {
+              if szt != 1 {
                 r.push(Instruction::SLLI(rt1, ri, 2));
                 r.push(Instruction::Add(rt1, ra, rt1));
                 let rv = vvx.into_register(Some(rt2), r);
@@ -970,7 +972,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         let Var::LocalReg(ra,_) = ax else { panic!("lowering failed"); };
         let Var::LocalReg(rv,_) = vx else { panic!("lowering failed"); };
 
-        if at.is_byte_pointer() {
+        if at.deref().size(&ls.structs) == 1 {
           result.push(Instruction::SB(rv, ra, i as i16));
         } else {
           result.push(Instruction::SW(rv, ra, 4*(i as i16)));
@@ -1095,13 +1097,14 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           panic!("cannot index non-pointer");
         }
 
-        let sza = at.size(&ls.structs) as i16;
+        let sza = at.deref().size(&ls.structs) as i16;
+        let szt = t.size(&ls.structs) as i16;
 
         match nx {
           Var::LocalReg(rd,_) => {
             if let Value::Immediate(imm) = vix {
               let ra = vax.into_register(Some(rd), &mut result);
-              result.push(Instruction::AddI(rd, ra, (at.deref().size(&ls.structs) as i16)*imm));
+              result.push(Instruction::AddI(rd, ra, sza*imm));
 
             } else if vax.requires_register_to_load() && vix.requires_register_to_load() {
               ls.with_register(&mut result, |r,rt| {
@@ -1154,12 +1157,12 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             if let Value::Immediate(imm) = vix {
               ls.with_register(&mut result, |r,rt| {
                 let ra = vax.into_register(Some(rt), r);
-                if at.is_byte_pointer() {
+                if sza == 1 {
                   r.push(Instruction::AddI(rt, ra, imm));
                 } else {
                   r.push(Instruction::AddI(rt, ra, 4*imm));
                 }
-                if t.is_byte_type() {
+                if szt == 1 {
                   r.push(Instruction::SB(rt, Register::SP, s+offset));
                 } else {
                   r.push(Instruction::SW(rt, Register::SP, s+offset));
@@ -1170,13 +1173,13 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
-                if at.is_byte_pointer() {
+                if sza == 1 {
                   r.push(Instruction::Add(rt1, ra, ri));
                 } else {
                   r.push(Instruction::SLLI(rt2, ri, 2));
                   r.push(Instruction::Add(rt1, ra, rt2));
                 }
-                if t.is_byte_type() {
+                if szt == 1 {
                   r.push(Instruction::SB(rt1, Register::SP, s+offset));
                 } else {
                   r.push(Instruction::SW(rt1, Register::SP, s+offset));
@@ -1187,7 +1190,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
                 let ra = vax.into_register(Some(rt), r);
                 let ri = vix.into_register(Some(rt), r);
                 r.push(Instruction::Add(rt, ra, ri));
-                if t.is_byte_type() {
+                if szt == 1 {
                   r.push(Instruction::SB(rt, Register::SP, s+offset));
                 } else {
                   r.push(Instruction::SW(rt, Register::SP, s+offset));
@@ -1199,7 +1202,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             if let Value::Immediate(imm) = vix {
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
-                if at.is_byte_pointer() {
+                if sza == 1 {
                   r.push(Instruction::AddI(rt1, ra, imm));
                 } else {
                   r.push(Instruction::AddI(rt1, ra, 4*imm));
@@ -1211,7 +1214,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               ls.with2_register(&mut result, |r,rt1,rt2| {
                 let ra = vax.into_register(Some(rt1), r);
                 let ri = vix.into_register(Some(rt2), r);
-                if at.is_byte_pointer() {
+                if sza == 1 {
                   r.push(Instruction::Add(rt1, ra, ri));
                 } else {
                   r.push(Instruction::SLLI(rt2, ri, 2));

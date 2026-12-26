@@ -267,18 +267,19 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         Expr::Array(array) => {
           let mut stmt = vec![Statement::LetTempArray(name.1, name.0, size)];
           let array_tmp = Symbol(sn);
-          let array_tmp_e = Expr::Loc(SLOC(array_tmp));
+          let array_type = name.0.global_type().sref();
+          let array_tmp_e = Expr::Loc(SymLoc(array_tmp, array_type, 0));
           stmt.push(Statement::LetTemp(array_tmp, TRW));
-          stmt.push(Statement::AssignmentLoc(SLOC(array_tmp), array_tmp_e));
+          stmt.push(Statement::AssignmentLoc(SymLoc(array_tmp,array_type,0), array_tmp_e));
           let mut i = 0;
-          let mi = if name.0.global_type().is_byte_type() {4096} else {1024};
+          let mi = if name.0.global_type().size(&ts.st) == 1 {4096} else {1024};
           let ei = Expr::Word(Word::Unsigned(4096));
           for elt in array {
             if i >= mi {
               i = 0;
               stmt.push(Statement::Assignment(LValue::Sym(array_tmp), AssignmentOperator::Add, ei.clone()));
             }
-            stmt.push(Statement::ArrayToArraySubAssignment(SLOC(array_tmp), i, elt));
+            stmt.push(Statement::ArrayToArraySubAssignment(SymLoc(array_tmp, array_type, 0), i, elt));
             i += 1;
           }
           stmt.push(Statement::Unlet(array_tmp));

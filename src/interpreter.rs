@@ -1,0 +1,437 @@
+use crate::machine_ast::*;
+use crate::ast::Symbol;
+use std::collections::HashMap;
+
+type LabelMap = HashMap<Symbol, usize>;
+
+#[derive(Debug,Clone,Copy)]
+enum CInstruction {
+  Add(usize, usize, usize),
+  AddI(usize, usize, i32),
+  And(usize, usize, usize),
+  AndI(usize, usize, i32),
+  AUIPC(usize, i32),
+  BEq(usize, usize, usize),
+  BGe(usize, usize, usize),
+  BGeU(usize, usize, usize),
+  BLt(usize, usize, usize),
+  BLtU(usize, usize, usize),
+  BNe(usize, usize, usize),
+  Div(usize, usize, usize),
+  DivU(usize, usize, usize),
+  ECall,
+  JAL(usize, usize),
+  JALR(usize, usize, i32),
+  LA(usize, i32, i32),
+  LUI(usize, i32),
+  LB(usize, usize, i32),
+  LH(usize, usize, i32),
+  LW(usize, usize, i32),
+  Mul(usize, usize, usize),
+  Mulh(usize, usize, usize),
+  Mulhsu(usize, usize, usize),
+  Mulhu(usize, usize, usize),
+  Or(usize, usize, usize),
+  OrI(usize, usize, i32),
+  Rem(usize, usize, usize),
+  RemU(usize, usize, usize),
+  SB(usize, usize, i32),
+  SH(usize, usize, i32),
+  SW(usize, usize, i32),
+  SLL(usize, usize, usize),
+  SLLI(usize, usize, i32),
+  SLT(usize, usize, usize),
+  SLTI(usize, usize, i32),
+  SLTIU(usize, usize, i32),
+  SLTU(usize, usize, usize),
+  SRA(usize, usize, usize),
+  SRAI(usize, usize, i32),
+  SRL(usize, usize, usize),
+  SRLI(usize, usize, i32),
+  Sub(usize, usize, usize),
+  XOr(usize, usize, usize),
+  XOrI(usize, usize, i32),
+  Blank,
+}
+
+
+pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
+  const INSTRUCTION_START: usize = 16777216;
+  const MASK: [i32; 4] = [0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000u32 as i32];
+  const SHIFT: [i32; 4] = [0, 8, 16, 24];
+
+  let mut label_map = LabelMap::new();
+  let mut registers = [0i32; 32];
+  let mut memory = vec![0i32; 4194304];
+  let mut instructions = vec![CInstruction::Blank; 1048576];
+  let mut io_memory = vec![0i32; 16384];
+
+  let mut ndata = Vec::new();
+  for directive in data {
+    match directive {
+      a @ (Directive::Word(_, _) | Directive::Byte(_,_)) => {
+        ndata.push(a);
+      }
+      Directive::String(symbol, value) => {
+        let mut dt: Vec<_> = value.bytes().map(|x| x as i8).collect();
+        dt.push(0);
+        ndata.push(Directive::Byte(symbol, dt)); 
+      }
+    }
+  }
+
+  let mut i = 0;
+  for directive in ndata {
+    match directive {
+      Directive::Word(symbol, values) => {
+        if i & 3 != 0 {
+          i = i + (4 - (i & 3));
+        }
+        label_map.insert(symbol, i);
+        let mut j = i >> 2;
+        for value in values {
+          memory[j] = value;
+          j += 1;
+        }
+        i = j << 2;
+      }
+      Directive::Byte(symbol, values) => {
+        label_map.insert(symbol, i);
+        let mut k = 0;
+        let mut j = i >> 2;
+        match i & 3 {
+          3 => {
+            memory[j] = ((values[0] as i32) << 24) | (memory[j] & 0x00ffffff);
+            j += 1;
+            k = 1;
+          }
+          2 => {
+            memory[j] = ((values[1] as i32) << 24) |
+                        ((values[0] as i32) << 16) | (memory[j] & 0x0000ffff);
+            j += 1;
+            k = 2;
+          }
+          1 => {
+            memory[j] = ((values[2] as i32) << 24) |
+                        ((values[1] as i32) << 16) |
+                        ((values[0] as i32) <<  8) | (memory[j] & 0x000000ff);
+            j += 1;
+            k = 3;
+          }
+          _ => {}
+        }
+        if values.len() >= 3 {
+          while k < values.len()-3 {
+            memory[j] = ((values[k+3] as i32) << 24) |
+                        ((values[k+2] as i32) << 16) |
+                        ((values[k+1] as i32) <<  8) |
+                        (values[k] as i32);
+            j += 1;
+            k += 4;
+          }
+        }
+        match values.len() - k {
+          3 => {
+            memory[j] = ((values[k+2] as i32) << 16) |
+                        ((values[k+1] as i32) << 8)  |
+                        ((values[k]   as i32))       | ((memory[j] as u32) & 0xff000000) as i32;
+            i = (j << 2) + 3;
+          }
+          2 => {
+            memory[j] = ((values[k+1] as i32) << 8) |
+                        ((values[k]   as i32))      | ((memory[j] as u32) & 0xffff0000) as i32;
+            i = (j << 2) + 2;
+          }
+          1 => {
+            memory[j] = (values[k] as i32) | ((memory[j] as u32) & 0xffffff00) as i32;
+            i = (j << 2) + 1;
+          }
+          _ => { i = j << 2; }
+        }
+      }
+      _ => {}
+    }
+  }
+
+  i = INSTRUCTION_START;
+  for instruction in &text {
+    match instruction {
+      Instruction::Label(label) => {
+        label_map.insert(*label, i);
+      }
+      _ => { i += 4; }
+    }
+  }
+
+  let mut j = 0;
+  for instruction in text {
+    if let (Instruction::Blank | Instruction::Label(_)) = instruction {
+      continue;
+    }
+    instructions[j] = match instruction {
+      Instruction::Add(r0, r1, r2) => CInstruction::Add(r0.number(), r1.number(), r2.number()),
+      Instruction::AddI(r0, r1, imm) => CInstruction::AddI(r0.number(), r1.number(), imm as i32),
+      Instruction::And(r0, r1, r2) => CInstruction::And(r0.number(), r1.number(), r2.number()),
+      Instruction::AndI(r0, r1, imm) => CInstruction::AndI(r0.number(), r1.number(), imm as i32),
+      Instruction::AUIPC(r0, imm) => CInstruction::AUIPC(r0.number(), imm as i32),
+      Instruction::BEq(r0, r1, addr) => CInstruction::BEq(r0.number(), r1.number(), label_map[&addr]),
+      Instruction::BGe(r0, r1, addr) => CInstruction::BGe(r0.number(), r1.number(), label_map[&addr]),
+      Instruction::BGeU(r0, r1, addr) => CInstruction::BGeU(r0.number(), r1.number(), label_map[&addr]),
+      Instruction::BLt(r0, r1, addr) => CInstruction::BLt(r0.number(), r1.number(), label_map[&addr]),
+      Instruction::BLtU(r0, r1, addr) => CInstruction::BLtU(r0.number(), r1.number(), label_map[&addr]),
+      Instruction::BNe(r0, r1, addr) => CInstruction::BNe(r0.number(), r1.number(), label_map[&addr]),
+      Instruction::Div(r0, r1, r2) => CInstruction::Div(r0.number(), r1.number(), r2.number()),
+      Instruction::DivU(r0, r1, r2) => CInstruction::DivU(r0.number(), r1.number(), r2.number()),
+      Instruction::ECall => CInstruction::ECall,
+      Instruction::JAL(r0, addr) => CInstruction::JAL(r0.number(), label_map[&addr]),
+      Instruction::JALR(r0, r1, imm) => CInstruction::JALR(r0.number(), r1.number(), imm as i32),
+      Instruction::LA(r0, addr, imm) => CInstruction::LA(r0.number(), label_map[&addr] as i32, imm as i32),
+      Instruction::LUI(r0, imm) => CInstruction::LUI(r0.number(), imm as i32),
+      Instruction::LB(r0, r1, imm) => CInstruction::LB(r0.number(), r1.number(), imm as i32),
+      Instruction::LH(r0, r1, imm) => CInstruction::LH(r0.number(), r1.number(), imm as i32),
+      Instruction::LW(r0, r1, imm) => CInstruction::LW(r0.number(), r1.number(), imm as i32),
+      Instruction::Mul(r0, r1, r2) => CInstruction::Mul(r0.number(), r1.number(), r2.number()),
+      Instruction::Mulh(r0, r1, r2) => CInstruction::Mulh(r0.number(), r1.number(), r2.number()),
+      Instruction::Mulhsu(r0, r1, r2) => CInstruction::Mulhsu(r0.number(), r1.number(), r2.number()),
+      Instruction::Mulhu(r0, r1, r2) => CInstruction::Mulhu(r0.number(), r1.number(), r2.number()),
+      Instruction::Or(r0, r1, r2) => CInstruction::Or(r0.number(), r1.number(), r2.number()),
+      Instruction::OrI(r0, r1, imm) => CInstruction::OrI(r0.number(), r1.number(), imm as i32),
+      Instruction::Rem(r0, r1, r2) => CInstruction::Rem(r0.number(), r1.number(), r2.number()),
+      Instruction::RemU(r0, r1, r2) => CInstruction::RemU(r0.number(), r1.number(), r2.number()),
+      Instruction::SB(r0, r1, imm) => CInstruction::SB(r0.number(), r1.number(), imm as i32),
+      Instruction::SH(r0, r1, imm) => CInstruction::SH(r0.number(), r1.number(), imm as i32),
+      Instruction::SW(r0, r1, imm) => CInstruction::SW(r0.number(), r1.number(), imm as i32),
+      Instruction::SLL(r0, r1, r2) => CInstruction::SLL(r0.number(), r1.number(), r2.number()),
+      Instruction::SLLI(r0, r1, imm) => CInstruction::SLLI(r0.number(), r1.number(), imm as i32),
+      Instruction::SLT(r0, r1, r2) => CInstruction::SLT(r0.number(), r1.number(), r2.number()),
+      Instruction::SLTI(r0, r1, imm) => CInstruction::SLTI(r0.number(), r1.number(), imm as i32),
+      Instruction::SLTIU(r0, r1, imm) => CInstruction::SLTIU(r0.number(), r1.number(), imm as i32),
+      Instruction::SLTU(r0, r1, r2) => CInstruction::SLTU(r0.number(), r1.number(), r2.number()),
+      Instruction::SRA(r0, r1, r2) => CInstruction::SRA(r0.number(), r1.number(), r2.number()),
+      Instruction::SRAI(r0, r1, imm) => CInstruction::SRAI(r0.number(), r1.number(), imm as i32),
+      Instruction::SRL(r0, r1, r2) => CInstruction::SRL(r0.number(), r1.number(), r2.number()),
+      Instruction::SRLI(r0, r1, imm) => CInstruction::SRLI(r0.number(), r1.number(), imm as i32),
+      Instruction::Sub(r0, r1, r2) => CInstruction::Sub(r0.number(), r1.number(), r2.number()),
+      Instruction::XOr(r0, r1, r2) => CInstruction::XOr(r0.number(), r1.number(), r2.number()),
+      Instruction::XOrI(r0, r1, imm) => CInstruction::XOrI(r0.number(), r1.number(), imm as i32),
+      Instruction::Blank => CInstruction::Blank,
+      Instruction::Label(_) => CInstruction::Blank,
+    };
+    j += 1;
+    i += 4;
+  }
+
+  registers[Register::SP.number()] = (INSTRUCTION_START - 4) as i32;
+  let mut heap = (INSTRUCTION_START >> 1) as i32;
+  let mut pc = 0;
+  while pc < i {
+    let ppc = pc;
+    pc += 1;
+    registers[0] = 0;
+    match instructions[ppc] {
+      CInstruction::Add(r0, r1, r2) => {
+        registers[r0] = registers[r1].wrapping_add(registers[r2]);
+      }
+      CInstruction::AddI(r0, r1, imm) => {
+        registers[r0] = registers[r1].wrapping_add(imm);
+      }
+      CInstruction::And(r0, r1, r2) => {
+        registers[r0] = registers[r1] & registers[r2];
+      }
+      CInstruction::AndI(r0, r1, imm) => {
+        registers[r0] = registers[r1] & imm;
+      }
+      CInstruction::AUIPC(r0, imm) => {
+        registers[r0] = (pc as i32) + imm;
+      }
+      CInstruction::BEq(r0, r1, addr) => {
+        if registers[r0] == registers[r1] {
+          pc = (addr - INSTRUCTION_START) >> 2;
+        }
+      }
+      CInstruction::BGe(r0, r1, addr) => {
+        if registers[r0] >= registers[r1] {
+          pc = (addr - INSTRUCTION_START) >> 2;
+        }
+      }
+      CInstruction::BGeU(r0, r1, addr) => {
+        if (registers[r0] as u32) >= (registers[r1] as u32) {
+          pc = (addr - INSTRUCTION_START) >> 2;
+        }
+      }
+      CInstruction::BLt(r0, r1, addr) => {
+        if registers[r0] < registers[r1] {
+          pc = (addr - INSTRUCTION_START) >> 2;
+        }
+      }
+      CInstruction::BLtU(r0, r1, addr) => {
+        if registers[r0] >= registers[r1] {
+          pc = (addr - INSTRUCTION_START) >> 2;
+        }
+      }
+      CInstruction::BNe(r0, r1, addr) => {
+        if registers[r0] != registers[r1] {
+          pc = (addr - INSTRUCTION_START) >> 2;
+        }
+      }
+      CInstruction::Div(r0, r1, r2) => {
+        registers[r0] = registers[r1] / registers[r2];
+      }
+      CInstruction::DivU(r0, r1, r2) => {
+        registers[r0] = ((registers[r1] as u32) / (registers[r2] as u32)) as i32;
+      }
+      CInstruction::ECall => {
+        match registers[17] {
+          1 => {
+            print!("{}", registers[10]);
+          }
+          4 => {
+            let mut k = registers[10] as usize;
+            let mut v = Vec::new();
+            loop {
+              let b = (memory[k >> 2] & MASK[k & 3]) >> SHIFT[k & 3];
+              if b == 0 || k >= INSTRUCTION_START {
+                break;
+              }
+              v.push(b as u8);
+              k += 1;
+            }
+            print!("{}", str::from_utf8(&v).unwrap_or(""));
+          }
+          9 => {
+            let size = registers[10];
+            registers[10] = heap;
+            heap += size;
+          }
+          10 => {
+            return;
+          }
+          11 => {
+            print!("{}", (registers[10] as u8) as char);
+          }
+          _ => {}
+        }
+      }
+      CInstruction::JAL(r0, addr) => {
+        registers[r0] = ((pc << 2) + INSTRUCTION_START) as i32;
+        pc = (addr - INSTRUCTION_START) >> 2;
+      }
+      CInstruction::JALR(r0, r1, imm) => {
+        registers[r0] = ((pc << 2) + INSTRUCTION_START) as i32;
+        pc = (imm as usize) + (((registers[r1] as usize) - INSTRUCTION_START) >> 2);
+      }
+      CInstruction::LA(r0, addr, imm) => {
+        registers[r0] = addr + imm;
+      }
+      CInstruction::LUI(r0, imm) => {
+        registers[r0] = imm << 12;
+      }
+      CInstruction::LB(r0, r1, imm) => {
+        let k = (registers[r1] + imm) as usize;
+        if k >= 0xffff0000 {
+          let k0 = k & 0xffff;
+          registers[r0] = (io_memory[k0>>2] & MASK[k0&3]) >> SHIFT[k0&3];
+        } else {
+          registers[r0] = (memory[k>>2] & MASK[k&3]) >> SHIFT[k&3];
+        }
+      }
+      CInstruction::LH(r0, r1, imm) => {
+        todo!();
+      }
+      CInstruction::LW(r0, r1, imm) => {
+        let k = (registers[r1] + imm) as usize;
+        if k >= 0xffff0000 {
+          let k0 = k & 0xffff;
+          registers[r0] = io_memory[k0>>2];
+        } else {
+          registers[r0] = memory[k>>2];
+        }
+      }
+      CInstruction::Mul(r0, r1, r2) => {
+        registers[r0] = registers[r1] * registers[r2];
+      }
+      CInstruction::Mulh(r0, r1, r2) => {
+        registers[r0] = (((registers[r1] as i64) * (registers[r2] as i64)) >> 32) as i32;
+      }
+      CInstruction::Mulhsu(r0, r1, r2) => {
+        todo!();
+      }
+      CInstruction::Mulhu(r0, r1, r2) => {
+        registers[r0] = (((registers[r1] as u64) * (registers[r2] as u64)) >> 32) as i32;
+      }
+      CInstruction::Or(r0, r1, r2) => {
+        registers[r0] = registers[r1] | registers[r2];
+      }
+      CInstruction::OrI(r0, r1, imm) => {
+        registers[r0] = registers[r1] | imm;
+      }
+      CInstruction::Rem(r0, r1, r2) => {
+        registers[r0] = registers[r1] % registers[r2];
+      }
+      CInstruction::RemU(r0, r1, r2) => {
+        registers[r0] = ((registers[r1] as u32) * (registers[r2] as u32)) as i32;
+      }
+      CInstruction::SB(r0, r1, imm) => {
+        let k = (registers[r1] + imm) as usize;
+        if k >= 0xffff0000 {
+          let k0 = k & 0xffff;
+          io_memory[k0>>2] = (io_memory[k0>>2] & !MASK[k0&3]) | (registers[r0] << SHIFT[k0&3]);
+        } else {
+          memory[k>>2] = (memory[k>>2] & !MASK[k&3]) | (registers[r0] << SHIFT[k&3]);
+        }
+      }
+      CInstruction::SH(r0, r1, imm) => {
+        todo!();
+      }
+      CInstruction::SW(r0, r1, imm) => {
+        let k = (registers[r1] + imm) as usize;
+        if k >= 0xffff0000 {
+          let k0 = k & 0xffff;
+          io_memory[k0>>2] = registers[r0];
+        } else {
+          memory[k>>2] = registers[r0];
+        }
+      }
+      CInstruction::SLL(r0, r1, r2) => {
+        registers[r0] = registers[r1] << registers[r2];
+      }
+      CInstruction::SLLI(r0, r1, imm) => {
+        registers[r0] = registers[r1] << imm;
+      }
+      CInstruction::SLT(r0, r1, r2) => {
+        registers[r0] = if registers[r1] < registers[r2] {1} else {0};
+      }
+      CInstruction::SLTI(r0, r1, imm) => {
+        registers[r0] = if registers[r1] < imm {1} else {0};
+      }
+      CInstruction::SLTIU(r0, r1, imm) => {
+        registers[r0] = if (registers[r1] as u32) < (imm as u32) {1} else {0};
+      }
+      CInstruction::SLTU(r0, r1, r2) => {
+        registers[r0] = if (registers[r1] as u32) < (registers[r2] as u32) {1} else {0};
+      }
+      CInstruction::SRA(r0, r1, r2) => {
+        registers[r0] = registers[r1] >> registers[r2];
+      }
+      CInstruction::SRAI(r0, r1, imm) => {
+        registers[r0] = registers[r1] >> imm;
+      }
+      CInstruction::SRL(r0, r1, r2) => {
+        registers[r0] = ((registers[r1] as u32) >> (registers[r2] as u32)) as i32;
+      }
+      CInstruction::SRLI(r0, r1, imm) => {
+        registers[r0] = ((registers[r1] as u32) >> (imm as u32)) as i32;
+      }
+      CInstruction::Sub(r0, r1, r2) => {
+        registers[r0] = registers[r1].wrapping_sub(registers[r2]);
+      }
+      CInstruction::XOr(r0, r1, r2) => {
+        registers[r0] = registers[r1] ^ registers[r2];
+      }
+      CInstruction::XOrI(r0, r1, imm) => {
+        registers[r0] = registers[r1] ^ imm;
+      }
+      CInstruction::Blank => {}
+    }
+  }
+}

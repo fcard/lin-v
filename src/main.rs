@@ -1,5 +1,6 @@
 #![allow(unused)]
 #![allow(non_snake_case)]
+#![allow(arithmetic_overflow)]
 
 use std::env;
 use std::fs::*;
@@ -17,6 +18,7 @@ mod return_type;
 mod type_inference;
 mod check_undefined;
 mod optimize;
+mod interpreter;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   let src = "
@@ -58,28 +60,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut i = 0;
     let mut result = Vec::new();
     let mut output_to_file = false;
-    while i < args.len() {
-      if args[i]== "-o" {
-        i += 1;
-        output_to_file = true;
-        break;
+    let mut interpret = false;
+    if args[0] == "-i" {
+      if args.len() != 2 {
+        todo!();
       } else {
-        if let Ok(string) = read_to_string(&args[i]) {
-          result.push(compile::compile(&string, &args[i]));
-        } else {
-          panic!("Could not read file: {}", &args[i]);
+        if let Ok(string) = read_to_string(&args[1]) {
+          let (data, mut text, main) = compile::lower(&string, &args[1]);
+          let mut ftext = vec![
+            machine_ast::Instruction::JAL(machine_ast::Register::RA, main),
+            machine_ast::Instruction::AddI(machine_ast::Register::A7, machine_ast::Register::Zero, 10),
+            machine_ast::Instruction::ECall
+          ];
+          ftext.append(&mut text);
+          interpreter::interpret(ftext, data);
         }
-        i += 1;
-      }
-    }
-    if output_to_file {
-      if i < args.len() {
-        write(&args[i], result.join("\n"))?;
-      } else {
-        panic!("missing output file");
       }
     } else {
-      println!("{}", result.join("\n"));
+      while i < args.len() {
+        if args[i]== "-o" {
+          i += 1;
+          output_to_file = true;
+          break;
+        } else if args[i]== "-i" {
+          interpret = true;
+        } else {
+          if let Ok(string) = read_to_string(&args[i]) {
+            result.push(compile::compile(&string, &args[i]));
+          } else {
+            panic!("Could not read file: {}", &args[i]);
+          }
+          i += 1;
+        }
+      }
+      if output_to_file {
+        if i < args.len() {
+          write(&args[i], result.join("\n"))?;
+        } else {
+          panic!("missing output file");
+        }
+      } else {
+        println!("{}", result.join("\n"));
+      }
     }
   }
   return Ok(());

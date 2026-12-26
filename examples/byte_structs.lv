@@ -28,7 +28,6 @@ function main
 
   z.contents = 88
 
-
   @println(x.a)
   @println(x.b)
   @println(y.a)

@@ -1,0 +1,4 @@
+const &word GRAPHICS = 0x40001000
+const &word WINDOW:OPEN = 0x40000000
+const &word WINDOW:KEEP_ASPECT_RATIO = 0x40000001
+

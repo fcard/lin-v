@@ -156,6 +156,10 @@ pub enum SystemFunction {
   Sleep,
   WindowNew,
   WindowClose,
+  ImageLoad,
+  ImageInclude,
+  ImageClear,
+  ImageShow,
   Exit,
   Malloc,
 }

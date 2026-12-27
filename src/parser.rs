@@ -7,6 +7,11 @@ use crate::saved::*;
 use std::collections::HashMap;
 use std::fs::read_to_string;
 use std::path::{PathBuf, Path};
+use std::fs::File;
+use std::io::Read;
+
+#[cfg(feature = "graphics")]
+use image::{Pixel,Pixels};
 
 #[derive(Parser)]
 #[grammar = "grammar.pest"]
@@ -27,6 +32,7 @@ struct ParseState {
   define_map: HashMap<usize,Expr>,
   closures: HashMap<Symbol,ClosureDef>,
   string_literals: Vec<(String, Symbol)>,
+  images: Vec<(Vec<u32>,Symbol)>,
   current_path: PathBuf,
 }
 
@@ -36,9 +42,18 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   let mut define_map = HashMap::new();
   let mut closures = HashMap::new();
   let mut string_literals = Vec::new();
-  let mut parse_state = ParseState { symbol_map, define_map, closures, string_literals, current_path: cpath };
+  let mut images = Vec::new();
+  let mut parse_state = ParseState { symbol_map, define_map, closures, string_literals, images, current_path: cpath };
   let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new() };
   parse_file(src, &mut top, &mut parse_state);
+
+  for (image_data, sym) in parse_state.images.clone() {
+    top.data.push(GlobalDef {
+      name: sym,
+      gtype: GlobalType::Word(1),
+      value: GlobalValue::Word(image_data.into_iter().map(|x| Word::Unsigned(x)).collect()),
+    });
+  }
 
   for (strlit, sym) in parse_state.string_literals.clone() {
     top.data.push(GlobalDef {
@@ -480,14 +495,45 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         "sleep" => SystemFunction::Sleep,
         "window:new" => SystemFunction::WindowNew,
         "window:close" => SystemFunction::WindowClose,
+        "image:load" => SystemFunction::ImageLoad,
+        "image:include" => SystemFunction::ImageInclude,
+        "image:clear" => SystemFunction::ImageClear,
+        "image:show" => SystemFunction::ImageShow,
         "exit" => SystemFunction::Exit,
         _ => panic!("invalid system function name")
       };
-      let mut args = Vec::new();
-      while let Some(arg) = stmt.next() {
-        args.push(build_ast_from_expr(arg.into_inner(), ps));
+      if sname == SystemFunction::ImageInclude {
+        let name = get_symbol(stmt.next().unwrap().as_str().to_string(), ps);
+        let path = build_ast_from_string(stmt.next().unwrap().into_inner().next().unwrap().into_inner());
+
+        let mut data = Vec::new();
+        let mut bytes = Vec::new();
+        let mut file = File::open(Path::join(&ps.current_path, &PathBuf::from(&path))).unwrap();
+        file.read_to_end(&mut bytes);
+ 
+        #[cfg(feature = "graphics")]
+        {
+          let img = image::load_from_memory(&bytes).unwrap();
+          let img_rgba = img.to_rgba8();
+          data.push(img_rgba.width() as u32);
+          data.push(img_rgba.height() as u32);
+ 
+          for rgba in img_rgba.pixels() {
+            let [r,g,b,a] = rgba.channels() else { panic!() };
+            data.push((*r as u32) | ((*g as u32) << 8) | ((*b as u32) << 16) | ((*a as u32) << 24));
+          }
+        }
+
+        ps.images.push((data, name));
+        return Statement::System(sname, Vec::new());
+
+      } else {
+        let mut args = Vec::new();
+        while let Some(arg) = stmt.next() {
+          args.push(build_ast_from_expr(arg.into_inner(), ps));
+        }
+        return Statement::System(sname, args);
       }
-      return Statement::System(sname, args);
     }
 
     Rule::FunctionDefinition => {

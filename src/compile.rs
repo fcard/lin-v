@@ -1715,6 +1715,29 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             result.push(Instruction::ECall);
           }
 
+          SystemFunction::ImageLoad => {
+            if argcount == 4 {
+              result.push(Instruction::AddI(A7, Zero, 130));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::ImageInclude => {}
+
+          SystemFunction::ImageClear => {
+            if argcount == 4 {
+              result.push(Instruction::AddI(A7, Zero, 131));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::ImageShow => {
+            if argcount == 4 {
+              result.push(Instruction::AddI(A7, Zero, 132));
+              result.push(Instruction::ECall);
+            }
+          }
+
           SystemFunction::Sleep => {
             if argcount == 1 {
               result.push(Instruction::AddI(A7, Zero, 32));
@@ -1744,6 +1767,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             result.push(Instruction::AddI(A7, Zero, 11));
             result.push(Instruction::ECall);
           }
+
           SystemFunction::Malloc => {
             if argcount == 1 {
               result.push(Instruction::AddI(A7, Zero, 9));

@@ -343,6 +343,43 @@ impl<'window> State<'window> {
 
   fn resize(&mut self, new_size: winit::dpi::PhysicalSize<u32>) {
     if new_size.width > 0 && new_size.height > 0 {
+       let keep_aspect_ratio = self.graphics_memory.lock().unwrap()[1];
+       if keep_aspect_ratio == 1 {
+         let original_aspect_ratio = (self.original_width as f32) / (self.original_height as f32);
+         let new_aspect_ratio = (new_size.width as f32) / (new_size.height as f32);
+         if original_aspect_ratio != new_aspect_ratio {
+           let new_vertices;
+           if original_aspect_ratio < new_aspect_ratio {
+             let d = new_aspect_ratio/original_aspect_ratio;
+             new_vertices = [
+               Vertex { position: [-1.0/d, -1.0, 0.0], tex_coords: [0.0, 1.0], },
+               Vertex { position: [1.0/d, -1.0, 0.0],  tex_coords: [1.0, 1.0], },
+               Vertex { position: [1.0/d, 1.0, 0.0],   tex_coords: [1.0, 0.0], },
+               Vertex { position: [-1.0/d, 1.0, 0.0],  tex_coords: [0.0, 0.0], },
+             ];
+           } else {
+             let d = original_aspect_ratio/new_aspect_ratio;
+             new_vertices = [
+               Vertex { position: [-1.0, -1.0/d, 0.0], tex_coords: [0.0, 1.0], },
+               Vertex { position: [1.0, -1.0/d, 0.0],  tex_coords: [1.0, 1.0], },
+               Vertex { position: [1.0, 1.0/d, 0.0],   tex_coords: [1.0, 0.0], },
+               Vertex { position: [-1.0, 1.0/d, 0.0],  tex_coords: [0.0, 0.0], },
+             ];
+           }
+           self.vertex_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+             label: Some("Vertex Buffer"),
+             contents: bytemuck::cast_slice(&new_vertices),
+             usage: wgpu::BufferUsages::VERTEX,
+           });
+         } else {
+           self.vertex_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+             label: Some("Vertex Buffer"),
+             contents: bytemuck::cast_slice(VERTICES),
+             usage: wgpu::BufferUsages::VERTEX,
+           });
+         }
+       }
+
        self.size = new_size;
        self.config.width = new_size.width;
        self.config.height = new_size.height;

@@ -1,6 +1,6 @@
 #!/bin/bash
 cargo run > target/out.asm || exit 1
-for file in examples/*; do
+for file in examples/*.lv; do
   if [ "$(head -n 1 "$file")" != "#notest" ]; then
     echo "Testing: $file"
     if [ "$(head -n 1 "$file")" != "#error" ]; then

@@ -113,6 +113,15 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
   let mut graphics_memory: Option<Arc<Mutex<Vec<i32>>>> = None;
 
   #[cfg(feature = "graphics")]
+  let mut layer_data: Option<(Vec<Vec<i32>>, Vec<usize>)>  = None;
+
+  #[cfg(feature = "graphics")]
+  let mut gwidth = 0;
+
+  #[cfg(feature = "graphics")]
+  let mut gheight = 0;
+
+  #[cfg(feature = "graphics")]
   let mut window_future: Option<Pin<Box<dyn Future<Output = ()>>>> = None;
 
   let mut ndata = Vec::new();
@@ -449,15 +458,100 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
             match n-128 {
               0 => {
                 if registers[10] > 0 && registers[11] > 0 && graphics_memory.is_none() {
+                  gwidth = registers[10] as usize;
+                  gheight = registers[11] as usize;
+
                   let sz = (registers[10] * registers[11] + 4096) as usize; 
                   let mut gm = vec![0i32; sz];
+                  let mut ly1 = vec![0i32; sz];
+                  let mut ly2 = vec![0i32; sz];
+                  let mut ly3 = vec![0i32; sz];
+                  let mut ly4 = vec![0i32; sz];
+                  let mut which = vec![0usize; sz];
+                  layer_data = Some((vec![ly1, ly2, ly3, ly4], which));
+
                   gm[0] = 1;
+                  gm[1] = 1;
 
                   let gp = Arc::new(Mutex::new(gm));
                   graphics_memory = Some(Arc::clone(&gp));
                   tx.send((registers[10] as u32, registers[11] as u32, registers[12] as u32, gp));
                 }
               }
+              1 => {
+                if let Some(gm) = &graphics_memory {
+                  let mut m = gm.lock().unwrap();
+                  m[0] = 0;
+                }
+              }
+              2 => {
+                if let Some((layers,which)) = &mut layer_data {
+                  let mut k  = (registers[10] as usize) >> 2;
+                  let mut x  = registers[11] as usize;
+                  let mut y  = registers[12] as usize;
+                  let mut ly = registers[13] as usize;
+
+                  let mut cw = memory[k] as usize;
+                  let mut ch = memory[k+1] as usize;
+                  k += 2;
+ 
+                  for j in y..(ch+y).min(gheight) {
+                    for i in x..(cw+x).min(gwidth) {
+                      let t = i + j*gwidth;
+                      layers[ly][t] = memory[k];
+                      if which[t] < ly {
+                        which[t] = ly;
+                      }
+                      k += 1;
+                    }
+                  }
+                }
+              }
+              3 => {
+                if let Some((layers,which)) = &mut layer_data {
+                  let mut k  = (registers[10] as usize) >> 2;
+                  let mut x  = registers[11] as usize;
+                  let mut y  = registers[12] as usize;
+                  let mut ly = registers[13] as usize;
+
+                  let mut cw = memory[k] as usize;
+                  let mut ch = memory[k+1] as usize;
+ 
+                  for j in y..(ch+y).min(gheight) {
+                    for i in x..(cw+x).min(gwidth) {
+                      let t = i + j*gwidth;
+                      layers[ly][t] = 0;
+                      if which[t] == ly {
+                        for c in 0..ly {
+                          if layers[ly-c-1][t] != 0 {
+                            which[t] = ly-c-1;
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+
+              4 => {
+                if let Some((layers,which)) = &layer_data {
+                  if let Some(gm) = &graphics_memory {
+                    let mut x = registers[10] as usize;
+                    let mut y = registers[11] as usize;
+                    let mut w = registers[12] as usize;
+                    let mut h = registers[13] as usize;
+
+                    let mut m = gm.lock().unwrap();
+                    for j in y..(h+y).min(gheight) {
+                      for i in x..(w+x).min(gwidth) {
+                        let t = i + j*gwidth;
+                        m[t+1024] = layers[which[t]][t];
+                      }
+                    }
+                  }
+                }
+              }
+
               _ => {}
             }
           }

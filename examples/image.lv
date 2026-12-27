@@ -1,0 +1,7 @@
+#notest
+function main
+  @window:new(1280, 720)
+  @image:include(space, "space_jam_dvd.png")
+  @image:load(space, 0, 0, 0)
+  @image:show(0,0,1280,720)
+end

@@ -487,20 +487,25 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
               2 => {
                 if let Some((layers,which)) = &mut layer_data {
                   let mut k  = (registers[10] as usize) >> 2;
-                  let mut x  = registers[11] as usize;
-                  let mut y  = registers[12] as usize;
+                  let mut x  = registers[11];
+                  let mut y  = registers[12];
                   let mut ly = registers[13] as usize;
 
-                  let mut cw = memory[k] as usize;
-                  let mut ch = memory[k+1] as usize;
+                  let mut w = memory[k];
+                  let mut h = memory[k+1];
                   k += 2;
- 
-                  for j in y..(ch+y).min(gheight) {
-                    for i in x..(cw+x).min(gwidth) {
-                      let t = i + j*gwidth;
-                      layers[ly][t] = memory[k];
-                      if which[t] < ly {
-                        which[t] = ly;
+
+                  let gw = gwidth as i32;
+                  let gh = gheight as i32;
+
+                  for j in y..(h+y) {
+                    for i in x..(w+x) {
+                      if i >= 0 && i < gw && j >= 0 && j < gh && ((memory[k] as u32) & 0xff000000) != 0 {
+                        let t = (i + j*gw) as usize;
+                        layers[ly][t] = memory[k];
+                        if which[t] < ly {
+                          which[t] = ly;
+                        }
                       }
                       k += 1;
                     }
@@ -510,15 +515,20 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
               3 => {
                 if let Some((layers,which)) = &mut layer_data {
                   let mut k  = (registers[10] as usize) >> 2;
-                  let mut x  = registers[11] as usize;
-                  let mut y  = registers[12] as usize;
+                  let mut x  = registers[11];
+                  let mut y  = registers[12];
                   let mut ly = registers[13] as usize;
 
-                  let mut cw = memory[k] as usize;
-                  let mut ch = memory[k+1] as usize;
+                  let mut w = memory[k];
+                  let mut h = memory[k+1];
  
-                  for j in y..(ch+y).min(gheight) {
-                    for i in x..(cw+x).min(gwidth) {
+                  let sx = x.max(0) as usize;
+                  let sy = y.max(0) as usize;
+                  let fx = (w+x).min(gwidth as i32) as usize;
+                  let fy = (h+y).min(gheight as i32) as usize;
+
+                  for j in sy..fy {
+                    for i in sx..fx {
                       let t = i + j*gwidth;
                       layers[ly][t] = 0;
                       if which[t] == ly {
@@ -536,14 +546,19 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
               4 => {
                 if let Some((layers,which)) = &layer_data {
                   if let Some(gm) = &graphics_memory {
-                    let mut x = registers[10] as usize;
-                    let mut y = registers[11] as usize;
-                    let mut w = registers[12] as usize;
-                    let mut h = registers[13] as usize;
+                    let mut x = registers[10];
+                    let mut y = registers[11];
+                    let mut w = registers[12];
+                    let mut h = registers[13];
+
+                    let sx = x.max(0) as usize;
+                    let sy = y.max(0) as usize;
+                    let fx = (w+x).min(gwidth as i32) as usize;
+                    let fy = (h+y).min(gheight as i32) as usize;
 
                     let mut m = gm.lock().unwrap();
-                    for j in y..(h+y).min(gheight) {
-                      for i in x..(w+x).min(gwidth) {
+                    for j in sy..fy {
+                      for i in sx..fx {
                         let t = i + j*gwidth;
                         m[t+1024] = layers[which[t]][t];
                       }

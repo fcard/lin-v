@@ -500,7 +500,7 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         "image:clear" => SystemFunction::ImageClear,
         "image:show" => SystemFunction::ImageShow,
         "exit" => SystemFunction::Exit,
-        _ => panic!("invalid system function name")
+        n => panic!("invalid system function name: @{}", n)
       };
       if sname == SystemFunction::ImageInclude {
         let name = get_symbol(stmt.next().unwrap().as_str().to_string(), ps);

@@ -104,7 +104,8 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         body.push(Statement::Goto(end));
         elsc.push(Statement::Label(end));
         let (mut stmt, n) = simplify_statement(Statement::If(*lhs, vec![Statement::If(*rhs, body, vec![])], vec![]), ts, sn+1);
-        stmt.append(&mut elsc);
+        let (mut etmt, n) = simplify_body(elsc, ts, n);
+        stmt.append(&mut etmt);
         return (stmt, n);
       }
     }

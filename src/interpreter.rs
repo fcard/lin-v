@@ -524,8 +524,8 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
  
                   let sx = x.max(0) as usize;
                   let sy = y.max(0) as usize;
-                  let fx = (w+x).min(gwidth as i32) as usize;
-                  let fy = (h+y).min(gheight as i32) as usize;
+                  let fx = (w+x).min(gwidth as i32).max(0) as usize;
+                  let fy = (h+y).min(gheight as i32).max(0) as usize;
 
                   for j in sy..fy {
                     for i in sx..fx {
@@ -553,8 +553,8 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
 
                     let sx = x.max(0) as usize;
                     let sy = y.max(0) as usize;
-                    let fx = (w+x).min(gwidth as i32) as usize;
-                    let fy = (h+y).min(gheight as i32) as usize;
+                    let fx = (w+x).min(gwidth as i32).max(0) as usize;
+                    let fy = (h+y).min(gheight as i32).max(0) as usize;
 
                     let mut m = gm.lock().unwrap();
                     for j in sy..fy {

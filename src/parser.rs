@@ -1,5 +1,6 @@
 use pest::{Parser, iterators::*, error::*};
 use pest_derive::*;
+use crate::Opts;
 use crate::ast::*;
 use crate::closures::*;
 use crate::check_undefined::*;
@@ -36,7 +37,7 @@ struct ParseState {
   current_path: PathBuf,
 }
 
-pub fn parse(src: &str, mut path: PathBuf, stdlib: &HashMap<String, String>) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
+pub fn parse(src: &str, mut path: PathBuf, stdlib: &HashMap<String, String>, opt: &Opts) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
   let cpath = PathBuf::from(path.parent().expect("non-empty path required"));
   let mut symbol_map = HashMap::new();
   let mut define_map = HashMap::new();
@@ -65,7 +66,7 @@ pub fn parse(src: &str, mut path: PathBuf, stdlib: &HashMap<String, String>) -> 
     });
   }
 
-  check_undefined_without_closures(&top, &parse_state.symbol_map);
+  check_undefined_without_closures(&top, &parse_state.symbol_map,opt);
   integrate_closures(&mut top, parse_state.closures);
   return Ok((top, parse_state.symbol_map));
 }

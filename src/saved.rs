@@ -280,6 +280,15 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
             sip.marked = true;
           }
         }
+
+        for since in saved.labels.values_mut() {
+          since.insert(saved.nargs);
+        }
+        if let Some(si) = saved.map.get_mut(&saved.nargs) {
+          let mut sip = si.last_mut().unwrap();
+          sip.marked = true;
+        }
+
         for si in saved.map.values_mut() {
           if let Some(mut sip) = si.last_mut() {
             if !sip.param {
@@ -301,6 +310,13 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
             let mut sip = si.last_mut().unwrap();
             sip.marked = true;
           }
+        }
+        for since in saved.labels.values_mut() {
+          since.insert(saved.nargs);
+        }
+        if let Some(si) = saved.map.get_mut(&saved.nargs) {
+          let mut sip = si.last_mut().unwrap();
+          sip.marked = true;
         }
       }
       Statement::AssignmentLoc(SymLoc(name,_,_), value) => {

@@ -1,3 +1,4 @@
+use crate::Opts;
 use crate::ast::*;
 use crate::scope::*;
 use std::collections::{HashMap,HashSet};
@@ -60,15 +61,15 @@ impl Variables {
 }
 
 
-pub fn check_undefined(top: &Top, symbol_map: &HashMap<String, usize>) {
-  check_undefined_w(top, symbol_map, true);
+pub fn check_undefined(top: &Top, symbol_map: &HashMap<String, usize>, opt: &Opts) {
+  check_undefined_w(top, symbol_map, true, opt);
 }
 
-pub fn check_undefined_without_closures(top: &Top, symbol_map: &HashMap<String, usize>) {
-  check_undefined_w(top, symbol_map, false);
+pub fn check_undefined_without_closures(top: &Top, symbol_map: &HashMap<String, usize>, opt: &Opts) {
+  check_undefined_w(top, symbol_map, false, opt);
 }
 
-fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closures: bool) {
+fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closures: bool, opt: &Opts) {
   let mut vars = Variables::new(check_closures);
   for (name, id) in symbol_map {
     vars.names.insert(Symbol(*id), name.clone());
@@ -86,7 +87,9 @@ fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closu
     vars.insert(function.name);
   }
 
-  vars.insert(top.nargs);
+  if opt.nargs {
+    vars.insert(top.nargs);
+  }
 
   for function in &top.text {
     vars.push();

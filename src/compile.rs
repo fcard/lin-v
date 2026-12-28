@@ -637,10 +637,10 @@ fn compile_reg(reg: Register) -> &'static str {
 
 pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
   use Register::*;
-  let (mut ast, symbol_map) = parse(src, PathBuf::from(path), stdlib).unwrap(); 
+  let (mut ast, symbol_map) = parse(src, PathBuf::from(path), stdlib, opt).unwrap(); 
   find_struct_sizes(&mut ast);
   eval_consts(&mut ast);
-  check_undefined(&ast, &symbol_map);
+  check_undefined(&ast, &symbol_map, opt);
   find_return_types(&mut ast);
   ast = infer_types(ast);
   let main = symbol_map.get("main").expect("cannot find main function");
@@ -659,8 +659,6 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts
   let mut variables = Scope::new();
   let temp_registers = vec![T6, T5, T4, T3, T2, T1, T0];
   let saved_registers = vec![S11, S10, S9, S8, S7, S6, S5, S4, S3, S2, S1, S0]; 
-
-  variables.insert(ast.nargs, Var::LocalReg(A7, GlobalType::Word(0)));
 
   for global_def in data {
     let name = global_def.name;
@@ -715,7 +713,12 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts
     let name = function.name;
     let args = function.args;
     let body = function.body;
-    let mut areg = vec![A7,A6,A5,A4,A3,A2,A1,A0];
+    let mut areg;
+    if opt.nargs && function.nargs_required {
+      areg = vec![A6,A5,A4,A3,A2,A1,A0];
+    } else {
+      areg = vec![A7,A6,A5,A4,A3,A2,A1,A0];
+    }
     let saved = function.saved.clone();
     let mut stack = function.stack.clone();
     let end = Symbol(symbol_n);
@@ -731,6 +734,16 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts
         saved_args.push(Instruction::Add(sx, ax, Zero));
       } else {
         vars.insert(arg, Var::LocalReg(ax,typ.global_type()));
+      }
+    }
+
+    if opt.nargs && function.nargs_required {
+      if saved.get(&ast.nargs).cloned().unwrap_or(false) {
+        let sx = sreg.pop().unwrap();
+        vars.insert(ast.nargs, Var::LocalReg(sx, GlobalType::Word(0)));
+        saved_args.push(Instruction::Add(sx, A7, Zero));
+      } else {
+        vars.insert(ast.nargs, Var::LocalReg(A7, GlobalType::Word(0)));
       }
     }
 

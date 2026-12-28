@@ -453,9 +453,9 @@ impl LowerState {
   }
 }
 
-pub fn compile(src: &str, path: &str) -> String {
+pub fn compile(src: &str, path: &str, stdlib: &HashMap<String, String>) -> String {
   let mut result = Vec::new();
-  let (data, text, main) = lower(src, path);
+  let (data, text, main) = lower(src, path, stdlib);
   if !data.is_empty() {
     result.push(String::from(".data"));
   }
@@ -629,9 +629,9 @@ fn compile_reg(reg: Register) -> &'static str {
   }
 }
 
-pub fn lower(src: &str, path: &str) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
+pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
   use Register::*;
-  let (mut ast, symbol_map) = parse(src, PathBuf::from(path)).unwrap(); 
+  let (mut ast, symbol_map) = parse(src, PathBuf::from(path), stdlib).unwrap(); 
   find_struct_sizes(&mut ast);
   eval_consts(&mut ast);
   check_undefined(&ast, &symbol_map);

@@ -36,7 +36,7 @@ struct ParseState {
   current_path: PathBuf,
 }
 
-pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
+pub fn parse(src: &str, mut path: PathBuf, stdlib: &HashMap<String, String>) -> Result<(Top, HashMap<String,usize>), Error<Rule>> {
   let cpath = PathBuf::from(path.parent().expect("non-empty path required"));
   let mut symbol_map = HashMap::new();
   let mut define_map = HashMap::new();
@@ -45,7 +45,7 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   let mut images = Vec::new();
   let mut parse_state = ParseState { symbol_map, define_map, closures, string_literals, images, current_path: cpath };
   let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new() };
-  parse_file(src, &mut top, &mut parse_state);
+  parse_file(src, &mut top, &mut parse_state, stdlib);
 
   for (image_data, sym) in parse_state.images.clone() {
     top.data.push(GlobalDef {
@@ -68,7 +68,7 @@ pub fn parse(src: &str, mut path: PathBuf) -> Result<(Top, HashMap<String,usize>
   return Ok((top, parse_state.symbol_map));
 }
 
-fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
+fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState, stdlib: &HashMap<String,String>) {
   macro_rules! get_next_symbol {
     ($x: expr) => {
       get_symbol(($x).next().unwrap().as_str().to_string(), ps)
@@ -87,12 +87,20 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState) {
       Rule::Directive => {
         let mut directive = pair.into_inner().next().unwrap();
         match directive.as_rule() {
+          Rule::IncludeStdDirective => {
+            let cpath = ps.current_path.clone();
+            let path = build_ast_from_string(directive.into_inner().next().unwrap().into_inner());
+            ps.current_path = PathBuf::from(".");
+            let contents = stdlib.get(&path).expect("trying to include non-existent standard file");
+            parse_file(&contents, top, ps, stdlib);
+            ps.current_path = cpath;
+          }
           Rule::IncludeDirective => {
             let cpath = ps.current_path.clone();
             let path = PathBuf::from(build_ast_from_string(directive.into_inner().next().unwrap().into_inner()));
             ps.current_path = Path::join(&cpath, &path);
             let contents = read_to_string(Path::join(&cpath, path)).unwrap();
-            parse_file(&contents, top, ps);
+            parse_file(&contents, top, ps, stdlib);
             ps.current_path = cpath;
           }
           Rule::DefineDirective => {

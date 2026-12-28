@@ -1,6 +1,6 @@
 #notest
-include "../std/graphics.lv"
-include "../std/key.lv"
+include:std "graphics.lv"
+include:std "key.lv"
 
 function main
   let reg x = 186

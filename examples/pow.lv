@@ -1,0 +1,9 @@
+include:std "math.lv"
+
+function main
+  @println(pow(2,2))
+  @println(pow(3,2))
+  @println(pow(4,3))
+  @println(pow(3,11))
+end
+

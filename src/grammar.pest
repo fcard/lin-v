@@ -10,8 +10,9 @@ Params = { (GTypePtr? ~ Identifier ~ ",")* ~ GTypePtr? ~ Identifier }
 StructDefinition = { "struct" ~ Identifier ~ Break ~ (FieldType ~ Identifier ~ Break)+ ~ "end" ~ Break }
 FieldType = { TypePtrRef? ~ ("word" | "byte" | Identifier) }
 
-Directive = { IncludeDirective | DefineDirective }
+Directive = { IncludeStdDirective | IncludeDirective | DefineDirective }
 
+IncludeStdDirective = { "include:std" ~ String ~ Break }
 IncludeDirective = { "include" ~ String ~ Break }
 DefineDirective = { "define" ~ Identifier ~ Expr ~ Break }
 

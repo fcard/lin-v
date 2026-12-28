@@ -4,6 +4,7 @@
 
 use std::env;
 use std::fs::*;
+use std::collections::HashMap;
 mod parser;
 mod closures;
 mod ast;
@@ -24,42 +25,16 @@ mod interpreter;
 mod graphics;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-  let src = "
-    function main(x,y)
-      label k
-      let reg a = x * 2
-      if (x < 1) && (y < 2)
-        return a / 2
-      end
-      p(a)
-      return a
-    end
-    global word K = -10
-    global byte B = -127
-    function p(u)
-      return u * 3;
-    end
-
-    function factorial(n)
-      let reg result = 1
-      for i from 1 to n
-        result *= i
-      end
-      return result
-    end
-
-    function factorial:rec(n)
-      if n <= 1
-        return 1
-      end
-      return n * factorial:rec(n-1)
-    end
-  ";
-
   let args: Vec<String> = env::args().skip(1).collect();
   if args.is_empty() {
-    println!("{}", compile::compile(src, "."));
+    println!("lin-v <INPUTS> -o <OUTPUT> # compile to file");
+    println!("lin-v -i <INPUT> # run file via interpreter");
   } else {
+    let mut stdlib = HashMap::new();
+    stdlib.insert(String::from("graphics.lv"), String::from(include_str!("../std/graphics.lv")));
+    stdlib.insert(String::from("key.lv"), String::from(include_str!("../std/key.lv")));
+    stdlib.insert(String::from("math.lv"), String::from(include_str!("../std/math.lv")));
+     
     let mut i = 0;
     let mut result = Vec::new();
     let mut output_to_file = false;
@@ -69,7 +44,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         todo!();
       } else {
         if let Ok(string) = read_to_string(&args[1]) {
-          let (data, mut text, main) = compile::lower(&string, &args[1]);
+          let (data, mut text, main) = compile::lower(&string, &args[1], &stdlib);
           let mut ftext = vec![
             machine_ast::Instruction::JAL(machine_ast::Register::RA, main),
             machine_ast::Instruction::AddI(machine_ast::Register::A7, machine_ast::Register::Zero, 10),
@@ -89,7 +64,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
           interpret = true;
         } else {
           if let Ok(string) = read_to_string(&args[i]) {
-            result.push(compile::compile(&string, &args[i]));
+            result.push(compile::compile(&string, &args[i], &stdlib));
           } else {
             panic!("Could not read file: {}", &args[i]);
           }

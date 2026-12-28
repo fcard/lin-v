@@ -1,0 +1,16 @@
+function main
+  @println(optional_args())
+  @println(optional_args(1))
+  @println(optional_args(1,2))
+  @println(optional_args(1,2,3))
+  @println(optional_args(1,2))
+  @println(optional_args(1))
+  @println(optional_args())
+end
+
+function optional_args(x,y,z)
+  if @nargs < 1; x = 10; end
+  if @nargs < 2; y = 20; end
+  if @nargs < 3; z = 30; end
+  return x + y + z
+end

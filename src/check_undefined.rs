@@ -86,6 +86,8 @@ fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closu
     vars.insert(function.name);
   }
 
+  vars.insert(top.nargs);
+
   for function in &top.text {
     vars.push();
     for arg in &function.args {

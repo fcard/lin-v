@@ -64,9 +64,12 @@ struct SavedMap {
   labels: HashMap<Symbol, HashSet<Symbol>>,
   structs: HashMap<Symbol, StructDef>,
   in_loop: usize,
+  nargs: Symbol,
+  nargs_required: bool,
 }
 
 pub fn find_saved(ast: &mut Top) {
+  let nargs = ast.nargs;
   for function in &mut ast.text {
     let mut saved = SavedMap {
       map: HashMap::new(),
@@ -77,11 +80,15 @@ pub fn find_saved(ast: &mut Top) {
       labels: HashMap::new(),
       structs: ast.structs.clone(),
       in_loop: 0,
+      nargs: nargs,
+      nargs_required: false,
     };
+    saved.map.insert(nargs, vec![SavedInfo { saved: false, depth: 0, param: true, marked: false }]);
     find_saved_in_function(function, &mut saved);
     function.saved = saved.saved;
     function.stack = saved.stack_vals;
     function.stack_size = saved.stack_last;
+    function.nargs_required = saved.nargs_required;
   }
 }
 
@@ -352,6 +359,19 @@ fn find_saved_in_boolean_expr(b: &BooleanExpr, saved: &mut SavedMap) {
 
 fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
   match expr {
+    Expr::Loc(SymLoc(p,_,_)) if p == &saved.nargs => {
+      saved.nargs_required = true;
+      for since in saved.labels.values_mut() {
+        since.insert(saved.nargs);
+      }
+      if let Some(si) = saved.map.get_mut(&saved.nargs) {
+        if let Some(mut sip) = si.last_mut() {
+          if sip.marked {
+            saved.saved.insert(saved.nargs, true);
+          }
+        }
+      }
+    }
     Expr::Loc(SymLoc(p,_,_)) => {
       for since in saved.labels.values_mut() {
         since.insert(*p);
@@ -385,6 +405,19 @@ fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
 
 fn find_saved_in_param(expr: &Expr, saved: &mut SavedMap) {
   match expr {
+    Expr::Loc(SymLoc(p,_,_)) if p == &saved.nargs => {
+      saved.nargs_required = true;
+      for since in saved.labels.values_mut() {
+        since.insert(saved.nargs);
+      }
+      if let Some(si) = saved.map.get_mut(&saved.nargs) {
+        if let Some(mut sip) = si.last_mut() {
+          if sip.marked {
+            saved.saved.insert(saved.nargs, true);
+          }
+        }
+      }
+    }
     Expr::Loc(SymLoc(p,_,_)) => {
       for since in saved.labels.values_mut() {
         since.insert(*p);

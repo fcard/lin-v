@@ -10,7 +10,8 @@ use crate::scope::*;
 use crate::check_undefined::*;
 use crate::return_type::*;
 use crate::type_inference::*;
-use std::collections::HashMap;
+use crate::Opts;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -255,7 +256,9 @@ struct LowerState {
   stack: Stack,
   stack_size: usize,
   spill: usize,
-  structs: HashMap<Symbol, StructDef>
+  structs: HashMap<Symbol, StructDef>,
+  opts: Opts,
+  nargs_required: HashSet<Symbol>,
 }
 
 #[derive(Clone, Debug)]
@@ -351,7 +354,8 @@ impl LowerState {
          saved_registers: Vec<Register>, end_label: Symbol,
          symbol_n: usize, max_reg: usize, reg_n: usize,
          saved: HashMap<Symbol,bool>, stack: Stack,
-         spill: usize, stack_size: usize, structs: HashMap<Symbol,StructDef>) -> Self {
+         spill: usize, stack_size: usize, structs: HashMap<Symbol,StructDef>,
+         opts: &Opts, nargs_required: HashSet<Symbol>) -> Self {
     return LowerState {
       variables,
       temp_registers,
@@ -364,7 +368,9 @@ impl LowerState {
       spill,
       stack,
       stack_size,
-      structs
+      structs,
+      opts: opts.clone(),
+      nargs_required,
     };
   }
 
@@ -453,9 +459,9 @@ impl LowerState {
   }
 }
 
-pub fn compile(src: &str, path: &str, stdlib: &HashMap<String, String>) -> String {
+pub fn compile(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> String {
   let mut result = Vec::new();
-  let (data, text, main) = lower(src, path, stdlib);
+  let (data, text, main) = lower(src, path, stdlib, opt);
   if !data.is_empty() {
     result.push(String::from(".data"));
   }
@@ -629,7 +635,7 @@ fn compile_reg(reg: Register) -> &'static str {
   }
 }
 
-pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
+pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
   use Register::*;
   let (mut ast, symbol_map) = parse(src, PathBuf::from(path), stdlib).unwrap(); 
   find_struct_sizes(&mut ast);
@@ -653,6 +659,8 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>) -> (Vec<Di
   let mut variables = Scope::new();
   let temp_registers = vec![T6, T5, T4, T3, T2, T1, T0];
   let saved_registers = vec![S11, S10, S9, S8, S7, S6, S5, S4, S3, S2, S1, S0]; 
+
+  variables.insert(ast.nargs, Var::LocalReg(A7, GlobalType::Word(0)));
 
   for global_def in data {
     let name = global_def.name;
@@ -690,8 +698,14 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>) -> (Vec<Di
     variables.insert(const_def.name, Var::Const(const_def.value.evaluated(), const_def.ctype));
   }
 
+  let mut nargs_required = HashSet::new();
+  nargs_required.insert(Symbol(0));
+
   for function in &text {
     variables.insert(function.name, Var::Function(function.name));
+    if function.nargs_required {
+      nargs_required.insert(function.name);
+    }
   }
 
   for function in text {
@@ -720,7 +734,7 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>) -> (Vec<Di
       }
     }
 
-    let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, end, symbol_n+1, 0, 0, saved, stack, 0, 0, structs.clone()), body);
+    let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, end, symbol_n+1, 0, 0, saved, stack, 0, 0, structs.clone(), opt, nargs_required.clone()), body);
     symbol_n = ls.symbol_n;
     instructions.push(Instruction::Label(name));
     let n = function.saved.len() + ls.max_reg;
@@ -1575,10 +1589,17 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         result.push(Instruction::JAL(Zero, ls.end_label));
       }
 
-      Statement::CallLoc(sf @ SymLoc(name,GlobalType::Closure(_,_),offset), args) => {
+      Statement::CallLoc(sf @ SymLoc(name,GlobalType::Closure(cname,_),offset), args) => {
         use Register::*;
         let func = ls.variables.get(&name).cloned().unwrap();
-        let mut areg = vec![A7, A6, A5, A4, A3, A2, A1];
+        let mut areg;
+        if ls.opts.nargs && ls.nargs_required.contains(&cname) {
+          areg = vec![A6, A5, A4, A3, A2, A1];
+          result.push(Instruction::AddI(A7, Zero, args.len() as i16));
+        } else {
+          areg = vec![A7, A6, A5, A4, A3, A2, A1]
+        }
+
         let mut itargs = args.into_iter();
         let vf = Value::Var(sf, func);
         let rf = vf.into_register(Some(A0), &mut result);
@@ -1624,7 +1645,19 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
       Statement::CallLoc(SymLoc(name,t,offset), args) => {
         use Register::*;
         let func = ls.variables.get(&name).cloned().unwrap();
-        let mut areg = vec![A7, A6, A5, A4, A3, A2, A1, A0];
+        let mut areg;
+        if let GlobalType::Function(fname, _) = t {
+          if ls.opts.nargs && ls.nargs_required.contains(&fname) {
+            areg = vec![A6, A5, A4, A3, A2, A1, A0];
+            result.push(Instruction::AddI(A7, Zero, args.len() as i16));
+          } else {
+            areg = vec![A7, A6, A5, A4, A3, A2, A1, A0]
+          }
+        } else {
+          areg = vec![A6, A5, A4, A3, A2, A1, A0];
+          result.push(Instruction::AddI(A7, Zero, args.len() as i16));
+        }
+
         let mut itargs = args.into_iter();
         while let Some(value) = itargs.next() {
           let sym = Symbol(ls.symbol_n);

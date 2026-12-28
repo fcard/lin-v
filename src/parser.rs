@@ -43,9 +43,11 @@ pub fn parse(src: &str, mut path: PathBuf, stdlib: &HashMap<String, String>) -> 
   let mut closures = HashMap::new();
   let mut string_literals = Vec::new();
   let mut images = Vec::new();
+
   let mut parse_state = ParseState { symbol_map, define_map, closures, string_literals, images, current_path: cpath };
-  let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new() };
+  let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new(), nargs: Symbol(0) };
   parse_file(src, &mut top, &mut parse_state, stdlib);
+  top.nargs = get_symbol(String::from("@nargs"), &mut parse_state);
 
   for (image_data, sym) in parse_state.images.clone() {
     top.data.push(GlobalDef {
@@ -222,7 +224,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState, stdlib: &HashMap<St
         }
         top.text.push(Function {
           name, args, body, saved: HashMap::new(),
-          stack: Stack::new(), stack_size: 0, return_type: ReturnType::Unknown,
+          stack: Stack::new(), stack_size: 0, return_type: ReturnType::Unknown, nargs_required: false,
         });
       }
       Rule::EOI => {}
@@ -767,6 +769,10 @@ fn build_ast_from_term0(mut expair: Pair<Rule>, ps: &mut ParseState) -> Expr {
     Rule::SizeOf => {
       let gtype = parse_type(expair.into_inner().as_str(), ps);
       return Expr::SizeOf(gtype);
+    }
+    Rule::NArgs => {
+      let sym = get_symbol(String::from("@nargs"), ps);
+      return Expr::Loc(SymLoc(sym, GlobalType::Word(0),  0));
     }
     Rule::Closure => {
       let mut params = Vec::new();

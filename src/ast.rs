@@ -16,6 +16,7 @@ pub struct Top {
   pub data: Vec<GlobalDef>,
   pub consts: Vec<ConstDef>,
   pub structs: HashMap<Symbol, StructDef>,
+  pub nargs: Symbol,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -35,6 +36,7 @@ pub struct Function {
   pub stack: Stack,
   pub stack_size: usize,
   pub return_type: ReturnType,
+  pub nargs_required: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]

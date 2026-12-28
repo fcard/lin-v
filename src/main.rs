@@ -21,11 +21,16 @@ mod check_undefined;
 mod optimize;
 mod interpreter;
 
+#[derive(Debug,PartialEq,Clone)]
+pub struct Opts {
+  nargs: bool,
+}
+
 #[cfg(feature = "graphics")]
 mod graphics;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-  let args: Vec<String> = env::args().skip(1).collect();
+  let mut args: Vec<String> = env::args().skip(1).collect();
   if args.is_empty() {
     println!("lin-v <INPUTS> -o <OUTPUT> # compile to file");
     println!("lin-v -i <INPUT> # run file via interpreter");
@@ -39,12 +44,31 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut result = Vec::new();
     let mut output_to_file = false;
     let mut interpret = false;
-    if args[0] == "-i" {
-      if args.len() != 2 {
+    let mut nargs = false;
+
+    let mut opt = Vec::new();
+    for i in 0..args.len() {
+      if &args[i] == "-i" || &args[i] == "--interpret" {
+        interpret = true;
+        opt.push(i);
+      } else if &args[i] == "--nargs" {
+        nargs = true;
+        opt.push(i);
+      } else if !args[i].starts_with("-") {
+        break;
+      }
+    }
+    for i in opt.into_iter().rev() {
+      args.remove(i);
+    }
+
+    let opts = Opts { nargs };
+    if interpret {
+      if args.len() != 1 {
         todo!();
       } else {
-        if let Ok(string) = read_to_string(&args[1]) {
-          let (data, mut text, main) = compile::lower(&string, &args[1], &stdlib);
+        if let Ok(string) = read_to_string(&args[0]) {
+          let (data, mut text, main) = compile::lower(&string, &args[0], &stdlib, &opts);
           let mut ftext = vec![
             machine_ast::Instruction::JAL(machine_ast::Register::RA, main),
             machine_ast::Instruction::AddI(machine_ast::Register::A7, machine_ast::Register::Zero, 10),
@@ -64,7 +88,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
           interpret = true;
         } else {
           if let Ok(string) = read_to_string(&args[i]) {
-            result.push(compile::compile(&string, &args[i], &stdlib));
+            result.push(compile::compile(&string, &args[i], &stdlib, &opts));
           } else {
             panic!("Could not read file: {}", &args[i]);
           }

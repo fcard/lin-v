@@ -1,0 +1,10 @@
+function main
+  let x = 10
+  func()
+  @println(x)
+end
+
+function func
+  let x = 20
+end
+

@@ -16,6 +16,11 @@ type SenderP = Sender<(u32, u32, u32, Arc<Mutex<Vec<i32>>>)>;
 #[cfg(not(feature = "graphics"))]
 type SenderP = ();
 
+#[cfg(feature = "graphics")]
+type ReceiverQ = Receiver<()>;
+
+#[cfg(not(feature = "graphics"))]
+type ReceiverQ = ();
 
 #[cfg(not(feature = "graphics"))]
 use std::sync::mpsc::{channel, Sender, Receiver};
@@ -86,19 +91,20 @@ enum CInstruction {
 #[cfg(feature = "graphics")]
 pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
   let (tx, rx) = channel();
-  let handle = thread::spawn(|| interpret_inner(text, data, tx));
+  let (ty, ry) = channel();
+  let handle = thread::spawn(|| interpret_inner(text, data, tx, ry));
   if let Ok((w, h, sc, graphics_memory)) = rx.recv() {
-    graphics_main(w, h, sc, graphics_memory).block_on();
+    graphics_main(w, h, sc, graphics_memory, ty).block_on();
   }
   handle.join();
 }
 
 #[cfg(not(feature = "graphics"))]
 pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
-  interpret_inner(text, data, ());
+  interpret_inner(text, data, (), ());
 }
 
-pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP) {
+pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry: ReceiverQ) {
   const INSTRUCTION_START: usize = 16777216;
   const MASK: [i32; 4] = [0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000u32 as i32];
   const SHIFT: [i32; 4] = [0, 8, 16, 24];
@@ -370,7 +376,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
 
           32 => {
             let d = registers[10] as u32;
-            sleep(Duration::new((d as u64) / 1000, (d % 1000) * 1000_0000));
+            sleep(Duration::from_millis(d as u64));
           }
 
           300 => {
@@ -472,6 +478,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
 
                   gm[0] = 1;
                   gm[1] = 1;
+                  gm[3] = 60;
 
                   let gp = Arc::new(Mutex::new(gm));
                   graphics_memory = Some(Arc::clone(&gp));
@@ -565,6 +572,14 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
                     }
                   }
                 }
+              }
+
+              5 => {
+                if let Some(gm) = &graphics_memory {
+                  let mut m = gm.lock().unwrap();
+                  m[2] = registers[10];
+                }
+                ry.recv();
               }
 
               _ => {}

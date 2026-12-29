@@ -1,8 +1,9 @@
 use std::collections::HashSet;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc::Sender};
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 use byteorder::{LittleEndian, WriteBytesExt};
+use std::time::{Duration, Instant};
 
 use winit::{
   event::{Event, WindowEvent, KeyEvent},
@@ -640,11 +641,11 @@ fn get_num_from_key(k: KeyCode) -> usize {
   }
 }
 
-pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mutex<Vec<i32>>>) {
+pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mutex<Vec<i32>>>, ty: Sender<()>) {
   let event_loop = EventLoop::new().unwrap();
 
   env_logger::init();
-  event_loop.set_control_flow(ControlFlow::Poll);
+  event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now()));
   let window = Arc::new(
       WindowBuilder::new()
         .with_title("LIN-V")
@@ -654,6 +655,7 @@ pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mute
 
   let mut state = pollster::block_on(State::new(w, h, window.clone(), Arc::clone(&graphics_memory)));
   let mut pressed_keys = HashSet::new();
+  let mut target_time = Instant::now();
 
   event_loop.run(move |event, elwt| match event {
     Event::WindowEvent { event, window_id } if window_id == state.window.id() => {
@@ -678,7 +680,22 @@ pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mute
         }
           
         WindowEvent::Resized(physical_size) => state.resize(physical_size),
-        WindowEvent::RedrawRequested => state.render(),
+        WindowEvent::RedrawRequested => {
+          let current_time = Instant::now();
+          if current_time >= target_time {
+            state.render();
+            let gm = graphics_memory.lock().unwrap();
+            let frame_time = Duration::from_nanos(1_000_000_000/(1+(gm[3] as u64)));
+            target_time = current_time + frame_time;
+          }
+          let mut gm = graphics_memory.lock().unwrap();
+          if gm[2] == 1 {
+            ty.send(());
+            gm[2] = 0;
+          } else if gm[2] > 1 {
+            gm[2] -= 1;
+          }
+        }
         _ => {}
       }
     }
@@ -694,6 +711,7 @@ pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mute
       if window_is_open == 1 {
         state.update_graphics();
         state.window.request_redraw();
+        elwt.set_control_flow(ControlFlow::WaitUntil(target_time));
       } else {
         elwt.exit();
       }

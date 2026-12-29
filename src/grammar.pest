@@ -148,4 +148,4 @@ STypePtrRef = { "&"* }
 STypePtrName = { "word" | "byte" | "w" | "b" | "function" | Identifier }
 
 
-Keyword = @{ ("reg" | "return" | "else" | "elseif" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ (WHITESPACE | Break) }
+Keyword = @{ ("reg" | "return" | "elseif" | "else" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ !(Alphanumeric | Symbolic) }

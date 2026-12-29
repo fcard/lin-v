@@ -1414,6 +1414,64 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           }
         }
       }
+      Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::Unary(UnaryOperator::Neg, value)) => {
+        if let Expr::Loc(SymLoc(p,pt,po)) = *value {
+          let nx = ls.variables.get(&name).cloned().unwrap();
+          let px = ls.variables.get(&p).cloned().unwrap();
+
+          let vpx = Value::Var(SymLoc(p,pt,po), px);
+
+          match nx {
+            Var::LocalReg(rd,_) => {
+              let rv = vpx.into_register(Some(rd), &mut result);
+              if rv != rd {
+                result.push(Instruction::Sub(rd, Register::Zero, rv));
+              }
+            }
+            Var::Global(_) => {
+              if vpx.requires_register_to_load() {
+                ls.with2_register(&mut result, |r,rt1,rt2| {
+                  let rv = vpx.into_register(Some(rt2), r);
+                  r.push(Instruction::LA(rt1, p, offset));
+                  r.push(Instruction::Sub(rv, Register::Zero, rv));
+                  r.push(Instruction::sx(t, rv, rt1, 0));
+                });
+              } else {
+                ls.with_register(&mut result, |r,rt| {
+                  let rv = vpx.into_register(None, r);
+                  r.push(Instruction::LA(rt, p, offset));
+                  r.push(Instruction::Sub(rv, Register::Zero, rv));
+                  r.push(Instruction::sx(t, rv, rt, 0));
+                });
+              }
+            }
+            Var::LocalStack(s,_) => {
+              if vpx.requires_register_to_load() {
+                ls.with_register(&mut result, |r,rt| {
+                  let rv = vpx.into_register(Some(rt), r);
+                  r.push(Instruction::Sub(rv, Register::Zero, rv));
+                  if t.is_byte_type() {
+                    r.push(Instruction::SB(rv, Register::SP, s));
+                  } else {
+                    r.push(Instruction::SW(rv, Register::SP, s));
+                  }
+                });
+              } else {
+                let rv = vpx.into_register(None, &mut result);
+                result.push(Instruction::Sub(rv, Register::Zero, rv));
+                if t.is_byte_type() {
+                  result.push(Instruction::SB(rv, Register::SP, s));
+                } else {
+                  result.push(Instruction::SW(rv, Register::SP, s));
+                }
+              }
+            }
+            Var::Const(_,_) | Var::Function(_) => {
+              panic!("cannot assign to constant");
+            }
+          }
+        }
+      }
       Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::Binary(lhs, op, rhs)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
         let vpx = Value::from_expr(*lhs, &mut ls);
@@ -1787,6 +1845,13 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           SystemFunction::Sleep => {
             if argcount == 1 {
               result.push(Instruction::AddI(A7, Zero, 32));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::SleepFrame => {
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 133));
               result.push(Instruction::ECall);
             }
           }

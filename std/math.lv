@@ -20,3 +20,21 @@ function pow(x,y)
   end
 end
 
+function abs(x)
+  if x < 0
+    return -x
+  else
+    return x
+  end
+end
+
+function sign(x)
+  if x < 0
+    return -1
+  elseif x > 0
+    return 1
+  else
+    return 0
+  end
+end
+

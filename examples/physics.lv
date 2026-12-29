@@ -1,0 +1,56 @@
+#notest
+include:std "graphics.lv"
+include:std "key.lv"
+include:std "math.lv"
+
+const word R = 14
+
+function main
+  let reg x = (200 - 16) << R
+  let reg y = (200 - 16) << R
+  let reg speed:x = 0
+  let reg speed:y = 0
+
+  @window:new(400, 400, 2000)
+  @image:include(bg, "space_jam_dvd.png")
+  @image:include(icon, "icon32.png")
+
+  @image:load(bg, -440, -160, 0)
+  @image:load(icon, x >> R, y >> R, 1)
+  @image:show(0, 0, 400, 400)
+  
+  while *WINDOW:OPEN == 1
+    @image:clear(icon, x >> R, y >> R, 1)
+
+    if (*KEY:SPACE > 0) && ((speed:y == 0) && (y == (368 <<  R)))
+      speed:y = -1536
+    elseif (y < (368 << R)) && (speed:y < 1536)
+      speed:y += 1
+    end
+
+    if (*KEY:A > 0) && (*KEY:D > 0)
+      speed:x -= sign(speed:x)
+    elseif (*KEY:A > 0) && (speed:x > -512)
+      speed:x -= 1 
+    elseif (*KEY:D > 0) && (speed:x < 512)
+      speed:x += 1 
+    else
+      speed:x -= sign(speed:x)
+    end
+   
+    x += speed:x
+    y += speed:y
+    if y > (368 << R)
+      y = 368 << R
+      speed:y = 0
+    end
+ 
+    let reg spx = abs(speed:x)
+    let reg spy = abs(speed:y)
+
+    @image:load(icon, x >> R, y >> R, 1)
+    @image:show((x-spx) >> R, (y-spy) >> R, ((32 << R)+spx) >> R, ((32 << R)+spy) >> R)
+    @sleep:frame(1)
+  end
+end
+

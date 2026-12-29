@@ -504,6 +504,7 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         "println" => SystemFunction::PrintLn,
         "fastcopy" => SystemFunction::FastCopy,
         "sleep" => SystemFunction::Sleep,
+        "sleep:frame" => SystemFunction::SleepFrame,
         "window:new" => SystemFunction::WindowNew,
         "window:close" => SystemFunction::WindowClose,
         "image:load" => SystemFunction::ImageLoad,

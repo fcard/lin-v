@@ -156,6 +156,7 @@ pub enum SystemFunction {
   PrintLn,
   FastCopy,
   Sleep,
+  SleepFrame,
   WindowNew,
   WindowClose,
   ImageLoad,

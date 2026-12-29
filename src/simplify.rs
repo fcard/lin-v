@@ -18,6 +18,15 @@ impl Types {
     self.ts.insert(sym, t);
   }
 
+  fn set_last_call(&mut self, f: Symbol) {
+    let ft = match self.get(&f).cloned().unwrap().global_type() {
+      GlobalType::Function(name, _) => name,
+      GlobalType::Closure(name, _) => name,
+      _ => panic!("not a callable"),
+    };
+    self.ts.last_call = self.ts.funcs.get(&ft).cloned().unwrap();
+  }
+
   fn contains_key(&self, sym: &Symbol) -> bool {
     self.ts.contains_key(sym)
   }
@@ -263,6 +272,15 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let (_, expr_stmt, n) = simplify_expr_let(name, value, ts, sn);
       return (expr_stmt, n);
     }
+    Statement::LetMulti(names, Expr::Call(fname, args)) => {
+      let (mut stmt, mut n) = simplify_body(vec![Statement::Call(*fname, args)], ts, sn);
+      for i in 0..names.len() {
+        let (_, mut expr_stmt, n0) = simplify_expr_let(names[i], Expr::Ret(i), ts, n);
+        stmt.append(&mut expr_stmt);
+        n = n0;
+      }
+      return (stmt, n);
+    }
     Statement::LetArray(name, value, size) => {
       ts.insert(name.1, name.0.sref());
       match value {
@@ -289,6 +307,19 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         }
         _ => todo!()
       }
+    }
+
+    Statement::LetMultiBlock(names, Expr::Call(fname, args), mut body) => {
+      let (mut stmt, n) = simplify_body(vec![Statement::Call(*fname, args)], ts, sn);
+      let mut newbody = vec![Statement::Meta(Meta::StartScope)];
+      for i in 1..names.len() {
+        newbody.push(Statement::Let(names[i], Expr::Ret(i)));
+      }
+      newbody.append(&mut body);
+      newbody.push(Statement::Meta(Meta::EndScope));
+      let (_, mut expr_stmt, n) = simplify_expr_let_block(names[0], Expr::Ret(0), newbody, ts, n);
+      stmt.append(&mut expr_stmt);
+      return (stmt, n);
     }
 
     Statement::LetBlock(name, value, mut body) => {
@@ -436,6 +467,7 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         new_expr.push(Expr::Loc(expr));
         sn = n;
       }
+      ts.set_last_call(sloc.0);
       new_stmt.push(Statement::CallLoc(sloc, new_expr));
       for i in pn..sn {
         new_stmt.push(Statement::Unlet(Symbol(i)));

@@ -17,6 +17,10 @@ pub fn infer_types(mut top: Top) -> Top {
     types.insert(function.name, GlobalType::Function(function.name,1));
   }
 
+  for function in &top.text {
+    types.funcs.insert(function.name, function.return_type.clone());
+  }
+
   let mut newtext = Vec::new();
   for function in top.text {
     newtext.push(infer_types_in_function(function, &mut types));
@@ -78,6 +82,24 @@ fn infer_types_in_body(body: Vec<Statement>, ts: &mut Types) -> Vec<Statement> {
         result.push(Statement::Let(TypedSymbol(t.subs(t0), n), expr));
       }
 
+      Statement::LetMulti(names, Expr::Call(cexpr, args)) => {
+        let mut newnames = Vec::new();
+        let rt = find_expr_type_in_call(cexpr.as_ref(),ts);
+        let mut i = 0;
+        for TypedSymbol(t,n) in names {
+          let t0;
+          if t.global_type() == GlobalType::Unknown {
+            t0 = rt[i];
+          } else {
+            t0 = t.global_type();
+          }
+          ts.insert(n, t0);
+          newnames.push(TypedSymbol(t.subs(t0), n));
+          i += 1;
+        }
+        result.push(Statement::LetMulti(newnames, Expr::Call(cexpr, args)));
+      }
+
       Statement::LetBlock(TypedSymbol(t,n), expr, body) => {
         ts.push();
         let t0;
@@ -92,6 +114,28 @@ fn infer_types_in_body(body: Vec<Statement>, ts: &mut Types) -> Vec<Statement> {
         ts.pop();
 
         result.push(Statement::LetBlock(TypedSymbol(t.subs(t0), n), expr, b0));
+      }
+
+      Statement::LetMultiBlock(names, Expr::Call(cexpr, args), body) => {
+        ts.push();
+        let mut newnames = Vec::new();
+        let rt = find_expr_type_in_call(cexpr.as_ref(),ts);
+        let mut i = 0;
+        for TypedSymbol(t,n) in names {
+          let t0;
+          if t.global_type() == GlobalType::Unknown {
+            t0 = rt[i];
+          } else {
+            t0 = t.global_type();
+          }
+          ts.insert(n, t0);
+          newnames.push(TypedSymbol(t.subs(t0), n));
+          i += 1;
+        }
+        let b0 = infer_types_in_body(body, ts);
+        ts.pop();
+
+        result.push(Statement::LetMultiBlock(newnames, Expr::Call(cexpr, args), b0));
       }
 
       Statement::LetArray(TypedSymbol(t,n), expr, size) => {

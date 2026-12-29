@@ -42,8 +42,8 @@ COMMENT = _{ "#" ~ (!"\n" ~ ANY)* ~ "\n" }
 WordArray = { WordArrayShort | WordArrayElems }
 ByteArray = { ByteArrayShort | ByteArrayElems }
 
-WordArrayElems = { "[" ~ (Word ~ ",")* ~ Word ~ ","? ~ "]" }
-ByteArrayElems = { "[" ~ (Byte ~ ",")* ~ Byte ~ ","? ~ "]" }
+WordArrayElems = { "[" ~ NL ~ (Word ~ NL ~ ",")* ~ NL ~ Word ~ NL ~ ","? ~ NL ~ "]" }
+ByteArrayElems = { "[" ~ NL ~ (Byte ~ NL ~ ",")* ~ NL ~ Byte ~ NL ~ ","? ~ NL ~ "]" }
 
 WordArrayShort = { "[[" ~ Word ~ ";" ~ Word ~ "]]" }
 ByteArrayShort = { "[[" ~ Byte ~ ";" ~ Word ~ "]]" }
@@ -85,7 +85,9 @@ WhileLoop = { "while " ~ BooleanExpr ~ Break ~ Statement* ~ "end" ~ Break }
 ForLoop = { ForLoopInt | ForLoopArray }
 ForLoopInt = { "for " ~ Identifier ~ "from" ~ Expr ~ "to" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
 ForLoopArray = { "for " ~ Identifier ~ "in" ~ Expr ~ Break ~ Statement+ ~ "end" ~ Break }
-LetStatement = { "let " ~ TypedIdentifier ~ ArraySize?  ~ "=" ~ Expr ~ LetBlock? ~ Break }
+LetStatement = { "let " ~ (LetSingle | LetMultiple) ~ Expr ~ LetBlock? ~ Break }
+LetSingle = { TypedIdentifier ~ ArraySize? ~ "=" }
+LetMultiple = { TypedIdentifier ~ ("," ~  TypedIdentifier)+ ~ "=" }
 LetBlock = {"in" ~ Break ~ Statement* ~ "end"}
 ArraySize = { "[" ~ Word ~ "]" }
 Assignment = { LValue ~ (SingleAssignment | MultipleAssignment) }
@@ -149,3 +151,5 @@ STypePtrName = { "word" | "byte" | "w" | "b" | "function" | Identifier }
 
 
 Keyword = @{ ("reg" | "return" | "elseif" | "else" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ !(Alphanumeric | Symbolic) }
+
+NL = _{ "\n"* }

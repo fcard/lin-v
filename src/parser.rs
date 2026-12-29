@@ -365,34 +365,49 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
     }
     Rule::LetStatement => {
       let mut stmt = npair.into_inner();
-      let name = build_ast_from_typed_ident(stmt.next().unwrap().into_inner(), ps);
-      let size;
-      let value;
-      let size_or_value = stmt.next().unwrap();
-      if size_or_value.as_rule() == Rule::ArraySize {
-        let w = size_or_value.into_inner().next().unwrap().into_inner();
-        size = match build_ast_from_word(w) {
-          Word::Unsigned(n) => Some(n),
-          Word::Signed(n) if n > 0 => Some(n as u32),
-          _ => panic!("invalid array size")
-        };
-        value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
-      } else {
-        size = None;
-        value = build_ast_from_expr(size_or_value.into_inner(), ps);
-      }
-      if let Some(body_pair) = stmt.next() {
-        let body = build_ast_from_body(body_pair.into_inner(), ps);
-        if let Some(s) = size {
-          return Statement::LetBlockArray(name, value, s, body);
+      let single_or_multiple = stmt.next().unwrap();
+      if single_or_multiple.as_rule() == Rule::LetSingle {
+        let mut sing = single_or_multiple.into_inner();
+        let name = build_ast_from_typed_ident(sing.next().unwrap().into_inner(), ps);
+        let size;
+        if !sing.is_empty() {
+          let size_pair = sing.next().unwrap();
+          let w = size_pair.into_inner().next().unwrap().into_inner();
+          size = match build_ast_from_word(w) {
+            Word::Unsigned(n) => Some(n),
+            Word::Signed(n) if n > 0 => Some(n as u32),
+            _ => panic!("invalid array size")
+          };
         } else {
-          return Statement::LetBlock(name, value, body);
+          size = None;
+        }
+        let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+        if let Some(body_pair) = stmt.next() {
+          let body = build_ast_from_body(body_pair.into_inner(), ps);
+          if let Some(s) = size {
+            return Statement::LetBlockArray(name, value, s, body);
+          } else {
+            return Statement::LetBlock(name, value, body);
+          }
+        } else {
+          if let Some(s) = size {
+            return Statement::LetArray(name, value, s);
+          } else {
+            return Statement::Let(name, value);
+          }
         }
       } else {
-        if let Some(s) = size {
-          return Statement::LetArray(name, value, s);
+        let mult = single_or_multiple.into_inner();
+        let mut names = Vec::new();
+        for tident in mult {
+          names.push(build_ast_from_typed_ident(tident.into_inner(), ps));
+        }
+        let value = build_ast_from_expr(stmt.next().unwrap().into_inner(), ps);
+        if let Some(body_pair) = stmt.next() {
+          let body = build_ast_from_body(body_pair.into_inner(), ps);
+          return Statement::LetMultiBlock(names, value, body);
         } else {
-          return Statement::Let(name, value);
+          return Statement::LetMulti(names, value);
         }
       }
     }

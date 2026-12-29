@@ -1,0 +1,10 @@
+function main
+  let x, y = mfunc(10,20)
+  @println(x)
+  @println(y)
+end
+
+function mfunc(x,y)
+  return x*y, x+y
+end
+

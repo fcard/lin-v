@@ -135,6 +135,13 @@ fn check_undefined_in_body(body: &Vec<Statement>, vars: &mut Variables) {
         vars.insert(*name);
       }
 
+      Statement::LetMulti(names, expr) => {
+        check_undefined_in_expr(&expr, vars);
+        for TypedSymbol(_, name) in names {
+          vars.insert(*name);
+        }
+      }
+
       Statement::LetArray(TypedSymbol(_, name), expr, _) => {
         check_undefined_in_expr(&expr, vars);
         vars.insert(*name);
@@ -144,6 +151,16 @@ fn check_undefined_in_body(body: &Vec<Statement>, vars: &mut Variables) {
         check_undefined_in_expr(&expr, vars);
         vars.push();
         vars.insert(*name);
+        check_undefined_in_body(&body, vars);
+        vars.pop();
+      }
+
+      Statement::LetMultiBlock(names, expr, body) => {
+        check_undefined_in_expr(&expr, vars);
+        vars.push();
+        for TypedSymbol(_, name) in names {
+          vars.insert(*name);
+        }
         check_undefined_in_body(&body, vars);
         vars.pop();
       }

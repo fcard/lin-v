@@ -76,6 +76,12 @@ fn parse_closure_from_body(body: Vec<Statement>, locals: &mut HashSet<Symbol>, c
         parse_closure_from_expr(expr, locals, captured);
         locals.insert(name.1);
       }
+      Statement::LetMulti(names, expr) => {
+        parse_closure_from_expr(expr, locals, captured);
+        for name in names {
+          locals.insert(name.1);
+        }
+      }
       Statement::LetBlock(name, expr, body) => {
         parse_closure_from_expr(expr, locals, captured);
         locals.insert(name.1);
@@ -89,6 +95,16 @@ fn parse_closure_from_body(body: Vec<Statement>, locals: &mut HashSet<Symbol>, c
         locals.insert(name.1);
         parse_closure_from_body(body, locals, captured);
         locals.remove(&name.1);
+      }
+      Statement::LetMultiBlock(names, expr, body) => {
+        parse_closure_from_expr(expr, locals, captured);
+        for name in &names {
+          locals.insert(name.1);
+        }
+        parse_closure_from_body(body, locals, captured);
+        for name in names {
+          locals.remove(&name.1);
+        }
       }
       Statement::LetTemp(name, t) => {
         locals.insert(name);

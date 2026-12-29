@@ -125,6 +125,8 @@ pub enum Statement {
   ForArray(Symbol, Expr, Vec<Statement>),
   Let(TypedSymbol, Expr),
   LetBlock(TypedSymbol, Expr, Vec<Statement>),
+  LetMulti(Vec<TypedSymbol>, Expr),
+  LetMultiBlock(Vec<TypedSymbol>, Expr, Vec<Statement>),
   LetArray(TypedSymbol, Expr, u32),
   LetBlockArray(TypedSymbol, Expr, u32, Vec<Statement>),
   LetTemp(Symbol, Type),
@@ -526,6 +528,12 @@ impl ReturnType {
       ReturnType::Init | ReturnType::Unknown | ReturnType::Inconsistent => GlobalType::Unknown,
       ReturnType::Consistent(a) if a.is_empty() => GlobalType::Unknown,
       ReturnType::Consistent(a) => a[0],
+    }
+  }
+  pub fn global_types(&self) -> Vec<GlobalType> {
+    match self {
+      ReturnType::Init | ReturnType::Unknown | ReturnType::Inconsistent => vec![GlobalType::Unknown],
+      ReturnType::Consistent(a) => a.clone(),
     }
   }
 }

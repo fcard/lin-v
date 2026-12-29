@@ -120,10 +120,15 @@ pub fn find_return_types_in_function(index: usize, top: &mut Top, indexes: &Hash
   }
 }
 
-fn find_deps_in_body(body: &Vec<Statement>, dep: &mut DependencyState, letname: Option<Symbol>) {
+fn find_deps_in_body(body: &Vec<Statement>, dep: &mut DependencyState, letname: Option<Vec<Symbol>>) {
   dep.push();
   if let Some(n) = letname {
-    dep.ts.insert(n,false);
+    for m in n {
+      dep.ts.insert(m,false);
+    }
+  }
+  fn slet(x: Symbol) -> Option<Vec<Symbol>> {
+    return Some(vec![x]);
   }
   for stmt in body {
     match stmt {
@@ -137,12 +142,24 @@ fn find_deps_in_body(body: &Vec<Statement>, dep: &mut DependencyState, letname: 
       }
 
       Statement::ForInt(i,_,_,body) => {
-        find_deps_in_body(&body, dep, Some(*i));
+        find_deps_in_body(&body, dep, slet(*i));
       }
 
       Statement::Let(TypedSymbol(_,n), expr) => {
         find_deps_in_expr(&expr, dep, false);
         dep.ts.insert(*n, false);
+      }
+
+      Statement::LetMulti(n, expr) => {
+        find_deps_in_expr(&expr, dep, false);
+        for m in n {
+          dep.ts.insert(m.1, false);
+        }
+      }
+
+      Statement::LetMultiBlock(n, expr, body) => {
+        find_deps_in_expr(&expr, dep, false);
+        find_deps_in_body(&body, dep, Some(n.iter().cloned().map(|x|x.1).collect()));
       }
 
       Statement::Assignment(_,_, expr) => {
@@ -151,12 +168,12 @@ fn find_deps_in_body(body: &Vec<Statement>, dep: &mut DependencyState, letname: 
 
       Statement::LetBlock(TypedSymbol(_,n), expr, body) => {
         find_deps_in_expr(&expr, dep, true);
-        find_deps_in_body(&body, dep, Some(*n));
+        find_deps_in_body(&body, dep, slet(*n));
       }
 
       Statement::LetBlockArray(TypedSymbol(_,n), expr,_, body) => {
         find_deps_in_expr(&expr, dep, true);
-        find_deps_in_body(&body, dep, Some(*n));
+        find_deps_in_body(&body, dep, slet(*n));
       }
 
       Statement::Call(fex, args) => {
@@ -270,6 +287,57 @@ pub fn find_return_types_in_body(body: &Vec<Statement>, ts: &mut Types) -> Retur
         }
       }
 
+      Statement::LetMulti(ns, Expr::Call(fex, _)) => {
+        match find_expr_type(&fex, &ts) {
+          GlobalType::Function(name, _) | GlobalType::Closure(name,_) => {
+            if let Some(ReturnType::Consistent(rt)) = ts.funcs.get(&name).cloned() {
+              let mut i = 0;
+              for n in ns {
+                if n.0.global_type() == GlobalType::Unknown {
+                  ts.insert(n.1, rt[i]);
+                } else {
+                  ts.insert(n.1, n.0.global_type());
+                }
+              }
+              continue;
+            } else {
+              for n in ns {
+                ts.insert(n.1, n.0.global_type());
+              }
+            }
+          }
+          _ => panic!("not a callable")
+        }
+      }
+
+      Statement::LetMultiBlock(ns, Expr::Call(fex, _), body) => {
+        ts.push();
+        match find_expr_type(&fex, &ts) {
+          GlobalType::Function(name, _) | GlobalType::Closure(name,_) => {
+            if let Some(ReturnType::Consistent(rt)) = ts.funcs.get(&name).cloned() {
+              let mut i = 0;
+              for n in ns {
+                if n.0.global_type() == GlobalType::Unknown {
+                  ts.insert(n.1, rt[i]);
+                } else {
+                  ts.insert(n.1, n.0.global_type());
+                }
+              }
+              continue;
+            } else {
+              for n in ns {
+                ts.insert(n.1, n.0.global_type());
+              }
+            }
+          }
+          _ => panic!("not a callable")
+        }
+        let r0 = find_return_types_in_body(&body, ts);
+        ts.pop();
+
+        r = r.join(r0);
+      }
+
       Statement::LetBlock(TypedSymbol(t,n), expr, body) => {
         ts.push();
         if t.global_type() == GlobalType::Unknown {
@@ -323,6 +391,54 @@ where GlobalType: From<T> {
   return <T as Into<GlobalType>>::into(n);
 }
 
+pub fn find_expr_type_in_call<T: Debug+Copy+Clone+PartialEq+Into<GlobalType>>(cexpr: &Expr, ts: &Types<T>) -> Vec<GlobalType>
+where GlobalType: From<T> {
+  match cexpr {
+    Expr::Loc(SymLoc(name,_,_)) => {
+      if let Some(n) = ts.get(&name) {
+        match into(*n) {
+          GlobalType::Closure(fname,_) => {
+            if fname != Symbol(0) {
+              return ts.funcs.get(&fname).unwrap().global_types();
+            } else {
+              return vec![GlobalType::Word(0)];
+            }
+          }
+          GlobalType::Function(fname,_) => {
+            if fname != Symbol(0) {
+              return ts.funcs.get(&fname).unwrap_or(&ReturnType::Consistent(vec![GlobalType::Unknown])).global_types();
+            } else {
+              return vec![GlobalType::Word(0)];
+            }
+          }
+          _ => panic!("not a callable")
+        }
+      } else {
+        return ts.funcs.get(&name).unwrap().global_types();
+      }
+    }
+    Expr::LValue(lvalue) => {
+      match lvalue.as_ref() {
+        LValue::Sym(name) => {
+          return ts.funcs.get(&name).unwrap().global_types();
+        }
+        _ => todo!()
+      }
+    }
+    a => {
+      match find_expr_type(a, ts) {
+        GlobalType::Closure(cname,_) => {
+          return ts.funcs.get(&cname).unwrap().global_types();
+        }
+        GlobalType::Function(fname,_) => {
+          return ts.funcs.get(&fname).unwrap().global_types();
+        }
+        _ => panic!("not a callable")
+      }
+    }
+  }
+}
+
 pub fn find_expr_type<T: Debug+Copy+Clone+PartialEq+Into<GlobalType>>(expr: &Expr, ts: &Types<T>) -> GlobalType
 where GlobalType: From<T> {
   match expr {
@@ -355,50 +471,7 @@ where GlobalType: From<T> {
     }
 
     Expr::Call(cexpr,_) => {
-      match cexpr.as_ref() {
-        Expr::Loc(SymLoc(name,_,_)) => {
-          if let Some(n) = ts.get(&name) {
-            match into(*n) {
-              GlobalType::Closure(fname,_) => {
-                if fname != Symbol(0) {
-                  return ts.funcs.get(&fname).unwrap().global_type();
-                } else {
-                  return GlobalType::Word(0);
-                }
-              }
-              GlobalType::Function(fname,_) => {
-                if fname != Symbol(0) {
-                  return ts.funcs.get(&fname).unwrap_or(&ReturnType::Consistent(vec![GlobalType::Unknown])).global_type();
-                } else {
-                  return GlobalType::Word(0);
-                }
-              }
-              _ => panic!("not a callable")
-            }
-          } else {
-            return ts.funcs.get(&name).unwrap().global_type();
-          }
-        }
-        Expr::LValue(lvalue) => {
-          match lvalue.as_ref() {
-            LValue::Sym(name) => {
-              return ts.funcs.get(&name).unwrap().global_type();
-            }
-            _ => todo!()
-          }
-        }
-        a => {
-          match find_expr_type(a, ts) {
-            GlobalType::Closure(cname,_) => {
-              return ts.funcs.get(&cname).unwrap().global_type();
-            }
-            GlobalType::Function(fname,_) => {
-              return ts.funcs.get(&fname).unwrap().global_type();
-            }
-            _ => panic!("not a callable")
-          }
-        }
-      }
+      return find_expr_type_in_call(cexpr.as_ref(), ts)[0];
     }
 
     Expr::Loc(SymLoc(name,_,_)) => {
@@ -440,6 +513,14 @@ where GlobalType: From<T> {
 
     Expr::Closure(name) => {
       return GlobalType::Closure(*name,1);
+    }
+
+    Expr::Ret(i) => {
+      if let ReturnType::Consistent(ts) = &ts.last_call {
+        return ts[*i];
+      } else {
+        return GlobalType::Unknown;
+      }
     }
 
     a => {panic!("{:?}", a)}

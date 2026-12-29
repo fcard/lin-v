@@ -23,7 +23,7 @@ function double(n)
   return 2*n
 end
 
-function map(&word array, size, fn)
+function map(&word array, size, &function fn)
   for i from 0 to size-1
     array[i] = fn(array[i])
   end

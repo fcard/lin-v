@@ -1,0 +1,26 @@
+struct Outer
+  Inner inner
+end
+
+struct Inner
+  word x
+end
+
+struct OuterRef
+  &Inner inner
+end
+
+function main
+  let &Outer outer = @malloc(@sizeof(Outer))
+  let &Inner inner = &outer.inner
+  inner.x = 10
+  @println(inner.x)
+  @println(outer.inner.x)
+  
+  let &OuterRef outer_ref = @malloc(@sizeof(OuterRef))
+  outer_ref.inner = inner
+  outer_ref.inner.x = 20
+  @println(inner.x)
+  @println(outer_ref.inner.x)
+
+end

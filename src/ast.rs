@@ -206,6 +206,7 @@ pub enum Expr {
   RefLocIndex(SymLoc, SimpleIndex),
   RefLoc(SymLoc),
   RefField(SymLoc, i16, GlobalType),
+  RefRefField(SymLoc, i16, GlobalType),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

@@ -921,9 +921,11 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
     }
 
     Expr::Reference(p) => {
-      let (sloc, mut stmt, n) = simplify_lvalue(*p, ts, sn);
-      let a = Expr::RefLoc(sloc);
-      stmt.push(f(a));
+      let (ex, mut stmt, p, n) = simplify_lvalue_ref(*p, ts, sn);
+      stmt.push(f(ex));
+      for q in p {
+        stmt.push(Statement::Unlet(q));
+      }
       return (stmt, n);
     }
 
@@ -982,12 +984,35 @@ fn simplify_expr_with_fn(f: Box<dyn FnOnce(Expr) -> Statement>, ast: Expr, ts: &
                   panic!("lowering failed")
                 }
               }
+              Expr::RefField(SymLoc(p,pt,po), fo, ft) => {
+                let fd = ft.getfield(field, &tsc.st);
+                let sym = Symbol(sn);
+                if ft.ptr_depth() == 1 {
+                  let rloc = SymLoc(sym, ft, 0);
+                  let block = Statement::Block(vec![
+                    Statement::LetTemp(sym, Type::Reg(ft)),
+                    Statement::AssignmentLoc(rloc, Expr::RefField(SymLoc(p,pt,po), fo, ft)),
+                    f(Expr::RefField(rloc, fd.offset, fd.gtype)),
+                    Statement::Unlet(sym),
+                  ]);
+                  return block;
+                } else {
+                  let rloc = SymLoc(sym, ft.sref(), 0);
+                  let block = Statement::Block(vec![
+                    Statement::LetTemp(sym, Type::Reg(ft.sref())),
+                    Statement::AssignmentLoc(rloc, Expr::RefRefField(SymLoc(p,pt,po), fo, ft)),
+                    f(Expr::RefField(rloc, fd.offset, fd.gtype)),
+                    Statement::Unlet(sym),
+                  ]);
+                  return block;
+                }
+              }
               a => {
                 panic!("lowering failed: {:?}", a)
               }
             }
           });
-          let (k, n) = simplify_expr_with_fn(g, Expr::LValue(ll), ts, sn+1);
+          let (k, n) = simplify_expr_with_fn(g, Expr::LValue(ll), ts, sn+2);
           update_types(&k, ts);
           return (k, n);
         }
@@ -1155,6 +1180,76 @@ fn simplify_lvalue(lvalue: LValue, ts: &mut Types, sn: usize) -> (SymLoc, Vec<St
     return (symloc, vec![], sn);
   } else {
     return simplify_expr(Expr::LValue(Box::new(lvalue)), ts, sn);
+  }
+}
+
+fn simplify_lvalue_ref(lvalue: LValue, ts: &mut Types, sn: usize) -> (Expr, Vec<Statement>, Vec<Symbol>, usize) {
+  match lvalue {
+    LValue::Sym(name) => {
+      let gt = ts.get(&name).unwrap().global_type();
+      return (Expr::RefLoc(SymLoc(name, gt, 0)), vec![], vec![], sn);
+    }
+    LValue::Index(ll, index) => {
+      let (ex, mut stmt, mut p, mut n) = simplify_lvalue_ref(*ll, ts, sn);
+      let sindex;
+      let mut suffix = Vec::new();
+      if let Some(idx) = simplify_simple_index(index.clone(), ts) {
+        sindex = idx;
+      } else {
+        let isym = Symbol(n);
+        let iloc = SymLoc(isym, GlobalType::Word(0), 0);
+        let (mut index_stmt, n0) = simplify_expr_with_loc(iloc, index, ts, n+1);
+        stmt.push(Statement::LetTemp(isym, Type::Reg(GlobalType::Word(0))));
+        stmt.append(&mut index_stmt);
+        sindex = SimpleIndex::Loc(iloc);
+        p.push(isym);
+        n = n0;
+      }
+
+      match ex {
+        Expr::RefLoc(symloc) => {
+          stmt.append(&mut suffix);
+          return (Expr::RefLocIndex(symloc, sindex), stmt, p, n)
+        }
+        other => {
+          let t = find_expr_type(&other, &ts.ts);
+          let rsym = Symbol(n);
+          let rloc = SymLoc(rsym, t, 0);
+          stmt.push(Statement::LetTemp(rsym, Type::Reg(t)));
+          stmt.push(Statement::AssignmentLoc(rloc, other));
+          stmt.append(&mut suffix);
+          p.push(rsym);
+          return (Expr::RefLocIndex(rloc, sindex), stmt, p, n+1);
+        }
+      }
+    }
+    LValue::Dot(ll, field) => {
+      let (ex, mut stmt, mut q, n) = simplify_lvalue_ref(*ll, ts, sn);
+      match ex {
+        Expr::RefLoc(SymLoc(p,t,offset)) => {
+          let fd = t.getfield(field, &ts.st);
+          if t.ptr_depth() == 1 {
+            return (Expr::RefRefField(SymLoc(p,t,offset), fd.offset, fd.gtype), stmt, q, n);
+          } else {
+            return (Expr::RefLoc(SymLoc(p,fd.gtype,fd.offset+offset)), stmt, q, n);
+          }
+        }
+        other => {
+          let t = find_expr_type(&other, &ts.ts);
+          let fd = t.getfield(field, &ts.st);
+          let sym = Symbol(n);
+          let rloc = SymLoc(sym, t, 0);
+          stmt.push(Statement::LetTemp(sym, Type::Reg(t)));
+          stmt.push(Statement::AssignmentLoc(rloc, other));
+          q.push(sym);
+          if t.ptr_depth() == 1 {
+            return (Expr::RefRefField(rloc, fd.offset, fd.gtype), stmt, q, n+1);
+          } else {
+            return (Expr::RefLoc(SymLoc(sym,fd.gtype,fd.offset)), stmt, q, n+1);
+          }
+        }
+      }
+    }
   }
 }
 

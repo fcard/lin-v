@@ -42,8 +42,8 @@ COMMENT = _{ "#" ~ (!"\n" ~ ANY)* ~ "\n" }
 WordArray = { WordArrayShort | WordArrayElems }
 ByteArray = { ByteArrayShort | ByteArrayElems }
 
-WordArrayElems = { "[" ~ NL ~ (Word ~ NL ~ ",")* ~ NL ~ Word ~ NL ~ ","? ~ NL ~ "]" }
-ByteArrayElems = { "[" ~ NL ~ (Byte ~ NL ~ ",")* ~ NL ~ Byte ~ NL ~ ","? ~ NL ~ "]" }
+WordArrayElems = { "[" ~ (NL ~ Word ~ NL ~ ",")* ~ NL ~ Word? ~ NL ~ "]" }
+ByteArrayElems = { "[" ~ (NL ~ Byte ~ NL ~ ",")* ~ NL ~ Byte? ~ NL ~ "]" }
 
 WordArrayShort = { "[[" ~ Word ~ ";" ~ Word ~ "]]" }
 ByteArrayShort = { "[[" ~ Byte ~ ";" ~ Word ~ "]]" }
@@ -152,4 +152,4 @@ STypePtrName = { "word" | "byte" | "w" | "b" | "function" | Identifier }
 
 Keyword = @{ ("reg" | "return" | "elseif" | "else" | "byte" | "word" | "stw" | "stb" | "global" | "in" | "for" | "while" | "if" | "ptr" | "let" | "function" | "end" | "true" | "false" | "goto" | "label" | "from" | "to") ~ !(Alphanumeric | Symbolic) }
 
-NL = _{ "\n"* }
+NL = _{ ("\n" | "\r")* }

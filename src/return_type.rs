@@ -501,7 +501,7 @@ where GlobalType: From<T> {
         LValue::Dot(ll,fieldname) => {
           let gt = find_expr_type(&Expr::LValue(ll.clone()), ts);
           match gt {
-            GlobalType::Struct(name,0..1) => {
+            GlobalType::Struct(name,0..=1) => {
               let field = gt.getfield(*fieldname, &ts.structs);
               return field.gtype;
             }

@@ -101,7 +101,7 @@ fn parse_file(src: &str, top: &mut Top, ps: &mut ParseState, stdlib: &HashMap<St
           Rule::IncludeDirective => {
             let cpath = ps.current_path.clone();
             let path = PathBuf::from(build_ast_from_string(directive.into_inner().next().unwrap().into_inner()));
-            ps.current_path = Path::join(&cpath, &path);
+            ps.current_path = PathBuf::from(Path::join(&cpath, &path).parent().expect("invalid path"));
             let contents = read_to_string(Path::join(&cpath, path)).unwrap();
             parse_file(&contents, top, ps, stdlib);
             ps.current_path = cpath;

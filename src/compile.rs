@@ -12,7 +12,7 @@ use crate::return_type::*;
 use crate::type_inference::*;
 use crate::Opts;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{PathBuf, absolute};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Value {
@@ -43,6 +43,8 @@ impl Var {
       Var::LocalReg(_,_) => false,
       Var::LocalStack(_,_) => true,
       Var::Global(_) => true,
+      Var::Const(EvaluatedConstValue::Word(0),_) => false,
+      Var::Const(EvaluatedConstValue::Byte(0),_) => false,
       Var::Const(_,_) => true,
       Var::Function(_) => true,
     }
@@ -105,6 +107,8 @@ impl Value {
   fn requires_register_to_load(self) -> bool {
     match self {
       Value::Var(_, var) => var.requires_register_to_load(),
+      Value::Word(0) => false,
+      Value::Immediate(0) => false,
       _ => true,
     }
   }
@@ -140,6 +144,14 @@ impl Value {
           }
           None => unreachable!()
         }
+      }
+
+      Value::Var(_, Var::Const(EvaluatedConstValue::Word(0),_)) => {
+        return Register::Zero;
+      }
+
+      Value::Var(_, Var::Const(EvaluatedConstValue::Byte(0),_)) => {
+        return Register::Zero;
       }
 
       Value::Var(_, Var::Const(EvaluatedConstValue::Word(w),_)) => {
@@ -203,6 +215,14 @@ impl Value {
           }
           None => unreachable!()
         }
+      }
+
+      Value::Immediate(0) => {
+        return Register::Zero;
+      }
+
+      Value::Word(0) => {
+        return Register::Zero;
       }
 
       Value::Immediate(imm) => {
@@ -637,7 +657,7 @@ fn compile_reg(reg: Register) -> &'static str {
 
 pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
   use Register::*;
-  let (mut ast, symbol_map) = parse(src, PathBuf::from(path), stdlib, opt).unwrap(); 
+  let (mut ast, symbol_map) = parse(src, absolute(path).unwrap(), stdlib, opt).unwrap(); 
   find_struct_sizes(&mut ast);
   eval_consts(&mut ast);
   check_undefined(&ast, &symbol_map, opt);
@@ -1956,16 +1976,28 @@ fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (B
     }
 
     BooleanExpr::ComparisonSym(SymLoc(lhs,lt,lo), op, SymLoc(rhs,rt,ro)) => {
-      let r0 = match ls.variables.get(&lhs) {
-        Some(Var::LocalReg(r,_)) => *r,
-        Some(_) => panic!("lowering failed"),
-        None => panic!("variable not defined"),
-      };
-      let r1 = match ls.variables.get(&rhs) {
-        Some(Var::LocalReg(r,_)) => *r,
-        Some(_) => panic!("lowering failed"),
-        None => panic!("variable not defined"),
-      };
+      let v0 = ls.variables.get(&lhs).expect("variable not defined");
+      let v1 = ls.variables.get(&rhs).expect("variable not defined");
+
+      let vv0 = Value::Var(SymLoc(lhs,lt,lo), *v0);
+      let vv1 = Value::Var(SymLoc(rhs,rt,ro), *v1);
+
+      let mut r0 = Register::Zero;
+      let mut r1 = Register::Zero;
+      if vv0.requires_register_to_load() && vv1.requires_register_to_load() {
+        ls.with2_register(&mut prefix, |r,rt1,rt2| {
+          r0 = vv0.into_register(Some(rt1), r);
+          r1 = vv1.into_register(Some(rt2), r);
+        });
+      } else if vv0.requires_register_to_load() || vv1.requires_register_to_load() {
+        ls.with_register(&mut prefix, |r,rt| {
+          r0 = vv0.into_register(Some(rt), r);
+          r1 = vv1.into_register(Some(rt), r);
+        });
+      } else {
+        r0 = vv0.into_register(None, &mut prefix);
+        r1 = vv1.into_register(None, &mut prefix);
+      }
 
       match op {
         ComparisonOperator::Eq => {

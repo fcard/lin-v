@@ -4,3 +4,8 @@ const &word WINDOW:KEEP_ASPECT_RATIO = 0x40000004
 const &word WINDOW:WAIT = 0x40000008
 const &word FRAME_RATE = 0x4000000c
 
+const word LAYER1 = 0
+const word LAYER2 = 1
+const word LAYER3 = 2
+const word LAYER4 = 3
+

@@ -3,6 +3,7 @@ use crate::ast::Symbol;
 use std::collections::HashMap;
 use std::time::Duration;
 use std::thread::{self, sleep};
+use std::io::BufRead;
 
 #[cfg(feature = "graphics")]
 use pollster::FutureExt;
@@ -85,6 +86,7 @@ enum CInstruction {
   XOr(usize, usize, usize),
   XOrI(usize, usize, i32),
   Blank,
+  BRK,
 }
 
 
@@ -280,6 +282,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
       Instruction::XOrI(r0, r1, imm) => CInstruction::XOrI(r0.number(), r1.number(), imm as i32),
       Instruction::Blank => CInstruction::Blank,
       Instruction::Label(_) => CInstruction::Blank,
+      Instruction::BRK => CInstruction::BRK,
     };
     j += 1;
     i += 4;
@@ -288,11 +291,25 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
   registers[Register::SP.number()] = (INSTRUCTION_START - 4) as i32;
   let mut heap = (INSTRUCTION_START >> 1) as i32;
   let mut pc = 0;
+  let mut prev_pc = 0;
+  let mut break_on = -1;
   while pc < i {
     let ppc = pc;
-    pc += 1;
     registers[0] = 0;
-    match instructions[ppc] {
+    let inst;
+    if break_on == 0 {
+      inst = CInstruction::BRK;
+      println!("{:?}", instructions[prev_pc]);
+      break_on = -1;
+    } else {
+      if break_on > 0 {
+        break_on -= 1;
+      }
+      pc += 1;
+      prev_pc = pc;
+      inst = instructions[ppc];
+    }
+    match inst {
       CInstruction::Add(r0, r1, r2) => {
         registers[r0] = registers[r1].wrapping_add(registers[r2]);
       }
@@ -497,6 +514,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
                   let mut x  = registers[11];
                   let mut y  = registers[12];
                   let mut ly = registers[13] as usize;
+                  let mut inv_x = (registers[10] & 1) == 1;
 
                   let mut w = memory[k];
                   let mut h = memory[k+1];
@@ -504,17 +522,32 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
 
                   let gw = gwidth as i32;
                   let gh = gheight as i32;
-
-                  for j in y..(h+y) {
-                    for i in x..(w+x) {
-                      if i >= 0 && i < gw && j >= 0 && j < gh && ((memory[k] as u32) & 0xff000000) != 0 {
-                        let t = (i + j*gw) as usize;
-                        layers[ly][t] = memory[k];
-                        if which[t] < ly {
-                          which[t] = ly;
+       
+                  if inv_x {
+                    for j in y..(h+y) {
+                      for i in (x..(w+x)).rev() {
+                        if i >= 0 && i < gw && j >= 0 && j < gh && ((memory[k] as u32) & 0xff000000) != 0 {
+                          let t = (i + j*gw) as usize;
+                          layers[ly][t] = memory[k];
+                          if which[t] < ly {
+                            which[t] = ly;
+                          }
                         }
+                        k += 1;
                       }
-                      k += 1;
+                    }
+                  } else {
+                    for j in y..(h+y) {
+                      for i in x..(w+x) {
+                        if i >= 0 && i < gw && j >= 0 && j < gh && ((memory[k] as u32) & 0xff000000) != 0 {
+                          let t = (i + j*gw) as usize;
+                          layers[ly][t] = memory[k];
+                          if which[t] < ly {
+                            which[t] = ly;
+                          }
+                        }
+                        k += 1;
+                      }
                     }
                   }
                 }
@@ -663,7 +696,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
         registers[r0] = registers[r1] % registers[r2];
       }
       CInstruction::RemU(r0, r1, r2) => {
-        registers[r0] = ((registers[r1] as u32) * (registers[r2] as u32)) as i32;
+        registers[r0] = ((registers[r1] as u32) % (registers[r2] as u32)) as i32;
       }
       CInstruction::SB(r0, r1, imm) => {
         let k = (registers[r1] + imm) as usize;
@@ -744,6 +777,40 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
         registers[r0] = registers[r1] ^ imm;
       }
       CInstruction::Blank => {}
+      CInstruction::BRK => {
+        let mut stdin = std::io::stdin();
+        loop {
+          let mut line = String::new();
+          stdin.lock().read_line(&mut line);
+          match line.trim() {
+            "continue" => break,
+            "stack" => {
+              let mut i = registers[2] as usize;
+              let mut j = 0;
+              while i < INSTRUCTION_START {
+                println!("{}: {}", j, memory[i >> 2]);
+                j += 1;
+                i += 4;
+              }
+            }
+            "registers" => {
+              for i in 0..32 {
+                println!("{}: {}", i, registers[i]);
+              }
+            }
+            "step" => {
+              break_on = 1;
+              break;
+            }
+            s => {
+              if s.starts_with("step") {
+                break_on = s.strip_prefix("step").unwrap().parse().unwrap_or(-1);
+                break;
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

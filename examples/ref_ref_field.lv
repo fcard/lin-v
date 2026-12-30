@@ -17,10 +17,14 @@ function main
   @println(inner.x)
   @println(outer.inner.x)
   
+  outer.inner.x = 15
+  @println(inner.x)
+  @println(outer.inner.x)
+
   let &OuterRef outer_ref = @malloc(@sizeof(OuterRef))
   outer_ref.inner = inner
   outer_ref.inner.x = 20
   @println(inner.x)
   @println(outer_ref.inner.x)
-
 end
+

@@ -515,6 +515,10 @@ where GlobalType: From<T> {
       return GlobalType::Closure(*name,1);
     }
 
+    Expr::RefRefField(_,_,t) => {
+      return t.sref();
+    }
+
     Expr::Ret(i) => {
       if let ReturnType::Consistent(ts) = &ts.last_call {
         return ts[*i];

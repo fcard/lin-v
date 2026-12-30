@@ -684,16 +684,15 @@ pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mute
           let current_time = Instant::now();
           if current_time >= target_time {
             state.render();
-            let gm = graphics_memory.lock().unwrap();
+            let mut gm = graphics_memory.lock().unwrap();
             let frame_time = Duration::from_nanos(1_000_000_000/(1+(gm[3] as u64)));
             target_time = current_time + frame_time;
-          }
-          let mut gm = graphics_memory.lock().unwrap();
-          if gm[2] == 1 {
-            ty.send(());
-            gm[2] = 0;
-          } else if gm[2] > 1 {
-            gm[2] -= 1;
+            if gm[2] == 1 {
+              ty.send(());
+              gm[2] = 0;
+            } else if gm[2] > 1 {
+              gm[2] -= 1;
+            }
           }
         }
         _ => {}

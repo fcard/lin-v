@@ -9,3 +9,5 @@ const word LAYER2 = 1
 const word LAYER3 = 2
 const word LAYER4 = 3
 
+const word IMAGE:INV:X = 1
+

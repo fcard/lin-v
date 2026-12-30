@@ -72,7 +72,7 @@ impl Value {
         let px = ls.variables.get(&name).unwrap();
         Value::VarRefRefField(symloc, offset, t, *px)
       }
-      a => panic!("oh gommy {:?}", a)
+      a => panic!("lowering failed: {:?}", a)
     }
   }
 
@@ -151,20 +151,19 @@ impl Value {
         }
       }
 
-      Value::VarIndex(SymLoc(name,t,n), SimpleIndex::Immediate(index), _) => {
+      Value::VarIndex(SymLoc(name,t,n), SimpleIndex::Immediate(index), v) => {
         match r {
           Some(reg) => {
-            let v = ls.variables.get(&name).unwrap();
             match v {
               Var::LocalReg(rt,_) => {
                 if t.size(&ls.structs) == 1 {
-                  result.push(Instruction::LB(reg, *rt, index));
+                  result.push(Instruction::LB(reg, rt, index));
                 } else {
-                  result.push(Instruction::LW(reg, *rt, 4*index));
+                  result.push(Instruction::LW(reg, rt, 4*index));
                 }
               }
               Var::LocalStack(s,_) => {
-                result.push(Instruction::LW(reg, Register::SP, n+s));
+                result.push(Instruction::LW(reg, Register::SP, s+n));
                 if t.size(&ls.structs) == 1 {
                   result.push(Instruction::LB(reg, reg, index));
                 } else {
@@ -173,7 +172,6 @@ impl Value {
               }
               Var::Global(_) => {
                 result.push(Instruction::LA(reg, name, n));
-                result.push(Instruction::LW(reg, reg, 0));
                 if t.size(&ls.structs) == 1 {
                   result.push(Instruction::LB(reg, reg, index));
                 } else {
@@ -473,6 +471,7 @@ impl LowerState {
     self.symbol_n = ls.symbol_n;
     self.max_reg = ls.max_reg;
     self.variables = ls.variables;
+    self.spill = ls.spill;
   }
 
   fn peek_register(&mut self) -> Option<Register> {
@@ -584,6 +583,9 @@ pub fn compile(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Op
     let cr = compile_reg;
     match tx {
       Instruction::Blank => {}
+      Instruction::BRK => {
+        result.push(format!("  brk"));
+      }
       Instruction::Label(Symbol(n)) => {
         result.push(format!("linv.label{}:", n));
       }
@@ -947,7 +949,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           Var::LocalReg(rd, _) => {
             ls.with_register(&mut result, |r,rt,ls| {
               let rv = vvx.into_register(Some(rt), r, &ls);
-              if ft.is_byte_type() {
+              if ft.size(&ls.structs) == 1 {
                 r.push(Instruction::SB(rv, rd, foff));
               } else {
                 r.push(Instruction::SW(rv, rd, foff));
@@ -959,7 +961,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             ls.with2_register(&mut result, |r,rt1,rt2,ls| {
               let rv = vvx.into_register(Some(rt2), r, &ls);
               r.push(Instruction::LW(rt1, Register::SP, s+offset));
-              if ft.is_byte_type() {
+              if ft.size(&ls.structs) == 1 {
                 r.push(Instruction::SB(rv, rt1, foff));
               } else {
                 r.push(Instruction::SW(rv, rt1, foff));
@@ -972,7 +974,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
               let rv = vvx.into_register(Some(rt2), r, &ls);
               r.push(Instruction::LA(rt1, name, offset));
               r.push(Instruction::LW(rt1, rt1, 0));
-              if ft.is_byte_type() {
+              if ft.size(&ls.structs) == 1 {
                 r.push(Instruction::SB(rv, rt1, foff));
               } else {
                 r.push(Instruction::SW(rv, rt1, foff));
@@ -985,7 +987,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             ls.with2_register(&mut result, |r,rt1,rt2,ls| {
               let ra = vax.into_register(Some(rt1), r, &ls);
               let rv = vvx.into_register(Some(rt2), r, &ls);
-              if ft.is_byte_type() {
+              if ft.size(&ls.structs) == 1 {
                 r.push(Instruction::SB(rv, ra, foff));
               } else {
                 r.push(Instruction::SW(rv, ra, foff));
@@ -1884,6 +1886,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           result.append(a);
         }
         match name {
+          SystemFunction::Break => {
+            result.push(Instruction::BRK);
+          }
           SystemFunction::Print => {
             match first_arg_type.expect("@print requires one argument") {
               GlobalType::String(0) => {

@@ -1105,7 +1105,7 @@ fn simplify_expr_with_lvalue(lvalue: LValue, ast: Expr, ts: &mut Types, sn: usiz
           return (symloc, k, n);
         } else {
           let (symloc, mut p, n) = simplify_expr(Expr::LValue(ll), ts, sn);
-          let (sindex, mut q, n) = simplify_expr(index, ts, sn);
+          let (sindex, mut q, n) = simplify_expr(index, ts, n);
           let (mut expr_stmt, n) = simplify_expr_with_loc_and_index(symloc, SimpleIndex::Loc(sindex), ast, ts, n);
           p.append(&mut q);
           p.append(&mut expr_stmt);
@@ -1128,16 +1128,18 @@ fn simplify_expr_with_lvalue(lvalue: LValue, ast: Expr, ts: &mut Types, sn: usiz
           ts.insert(refsym, Type::Reg(gt));
           return (symloc, p, n);
         } else {
-          let (SymLoc(name, gt, offset), mut p, n) = simplify_expr(Expr::LValue(ll), ts, sn);
-          let ff = gt.getfield(field, &ts.st);
+          let (SymLoc(name, gt, offset), mut p, n) = simplify_expr(Expr::LValue(ll.clone()), ts, sn);
           if gt.ptr_depth() == 1 {
+            let ff = gt.getfield(field, &ts.st);
             let symloc = SymLoc(name, gt, offset);
             let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(symloc, ff.offset, ff.gtype, ast, ts, n);
             p.append(&mut expr_stmt);
             return (symloc, p, n);
           } else {
-            let symloc = SymLoc(name, ff.gtype, offset+ff.offset);
-            let (mut expr_stmt, n) = simplify_expr_with_loc(symloc, ast, ts, n);
+            let (SymLoc(name, gt, offset), mut p, n) = simplify_expr(Expr::Reference(ll), ts, sn);
+            let ff = gt.getfield(field, &ts.st);
+            let symloc = SymLoc(name, gt, offset);
+            let (mut expr_stmt, n) = simplify_expr_with_loc_reffield(symloc, ff.offset, ff.gtype, ast, ts, n);
             p.append(&mut expr_stmt);
             return (symloc, p, n);
           }
@@ -1235,7 +1237,7 @@ fn simplify_lvalue_ref(lvalue: LValue, ts: &mut Types, sn: usize) -> (Expr, Vec<
           }
         }
         other => {
-          let t = find_expr_type(&other, &ts.ts);
+          let t = find_expr_type(&other, &ts.ts).deref();
           let fd = t.getfield(field, &ts.st);
           let sym = Symbol(n);
           let rloc = SymLoc(sym, t, 0);

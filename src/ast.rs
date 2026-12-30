@@ -154,6 +154,7 @@ pub enum Statement {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SystemFunction {
+  Break,
   Print,
   PrintLn,
   FastCopy,
@@ -380,7 +381,7 @@ impl GlobalType {
         return sdef.fields.get(&field).unwrap();
       }
       GlobalType::Unknown => panic!("unknown type"),
-      _ => panic!("pointer has no fields")
+      a => panic!("pointer has no fields: {:?}", a)
     }
   }
 }

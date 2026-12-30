@@ -155,6 +155,7 @@ pub enum Statement {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SystemFunction {
   Break,
+  Free,
   Print,
   PrintLn,
   FastCopy,

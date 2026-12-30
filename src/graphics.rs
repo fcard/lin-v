@@ -693,6 +693,9 @@ pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mute
             } else if gm[2] > 1 {
               gm[2] -= 1;
             }
+            for key in &pressed_keys {
+              gm[*key] += 1;
+            }
           }
         }
         _ => {}
@@ -703,9 +706,6 @@ pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mute
       {
         let mut gm = graphics_memory.lock().unwrap();
         window_is_open = gm[0];
-        for key in &pressed_keys {
-          gm[*key] += 1;
-        }
       }
       if window_is_open == 1 {
         state.update_graphics();

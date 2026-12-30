@@ -1,0 +1,13 @@
+function main
+  begin
+    let x = 20
+    let y = 20
+    begin
+      let x = 10
+      y = 30
+      @println(x)
+    end
+    @println(x)
+    @println(y)
+  end
+end

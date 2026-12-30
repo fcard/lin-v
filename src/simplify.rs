@@ -433,8 +433,11 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         let v = Expr::Binary(Box::new(Expr::LValue(Box::new(name.clone()))), binop, Box::new(value));
         return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], ts, sn);
       } else {
-        let v = Expr::Binary(Box::new(Expr::Loc(name.clone().into_symloc(&ts.ts, &ts.st))), binop, Box::new(value));
-        return simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], ts, sn);
+        let (symloc, mut stmt, n) = simplify_lvalue(name.clone(), ts, sn);
+        let v = Expr::Binary(Box::new(Expr::Loc(symloc)), binop, Box::new(value));
+        let (mut expr_stmt, n) = simplify_body(vec![Statement::Assignment(name, AssignmentOperator::Eq, v)], ts, n);
+        stmt.append(&mut expr_stmt);
+        return (stmt, n);
       }
     }
     Statement::Return(values) => {

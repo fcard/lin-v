@@ -516,6 +516,7 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
       let name = stmt.next().unwrap();
       let sname = match name.as_str() {
         "break" => SystemFunction::Break,
+        "free" => SystemFunction::Free,
         "print" => SystemFunction::Print,
         "println" => SystemFunction::PrintLn,
         "fastcopy" => SystemFunction::FastCopy,

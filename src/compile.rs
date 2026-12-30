@@ -471,6 +471,7 @@ impl LowerState {
     self.symbol_n = ls.symbol_n;
     self.max_reg = ls.max_reg;
     self.variables = ls.variables;
+    self.stack = ls.stack;
     self.spill = ls.spill;
   }
 
@@ -1982,6 +1983,13 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           SystemFunction::Malloc => {
             if argcount == 1 {
               result.push(Instruction::AddI(A7, Zero, 9));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::Free => {
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 301));
               result.push(Instruction::ECall);
             }
           }

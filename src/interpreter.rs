@@ -1,6 +1,6 @@
 use crate::machine_ast::*;
 use crate::ast::Symbol;
-use std::collections::HashMap;
+use std::collections::{HashMap, BinaryHeap};
 use std::time::Duration;
 use std::thread::{self, sleep};
 use std::io::BufRead;
@@ -29,7 +29,6 @@ use std::sync::mpsc::{channel, Sender, Receiver};
 #[cfg(feature = "graphics")]
 use std::pin::Pin;
 
-
 #[cfg(feature = "graphics")]
 use std::future::Future;
 
@@ -37,6 +36,68 @@ use std::future::Future;
 use crate::graphics::*;
 
 type LabelMap = HashMap<Symbol, usize>;
+
+#[derive(Debug,Clone,Copy,PartialEq,Eq)]
+struct HeapElement {
+  address: i32,
+  size: i32,
+}
+
+impl PartialOrd for HeapElement {
+  fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+    return self.size.partial_cmp(&other.size);
+  }
+}
+
+impl Ord for HeapElement {
+  fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+    return self.size.cmp(&other.size);
+  }
+}
+
+impl HeapElement {
+  fn new(address: i32, size: i32) -> Self {
+    HeapElement { address, size }
+  }
+
+  fn split(self, size: i32) -> (Self, Self) {
+    let p = HeapElement::new(self.address + size, self.size - size);
+    let q = HeapElement::new(self.address, size);
+    return (p, q);
+  }
+}
+
+#[derive(Debug,Clone)]
+struct HeapManager {
+  free_blocks: BinaryHeap<HeapElement>,
+  used_blocks: HashMap<i32, i32>,
+}
+
+impl HeapManager {
+  fn new(address: i32, size: i32) -> Self {
+    let mut free_blocks = BinaryHeap::new();
+    free_blocks.push(HeapElement::new(address, size));
+
+    HeapManager {
+      free_blocks,
+      used_blocks: HashMap::new(),
+    }
+  }
+
+  fn alloc(&mut self, size: i32) -> i32 {
+    let pq = self.free_blocks.pop().unwrap();
+    let (p,q) = pq.split(size);
+    self.free_blocks.push(p);
+    self.used_blocks.insert(q.address, q.size);
+    return q.address;
+  }
+
+  fn free(&mut self, address: i32) {
+    let size = self.used_blocks.remove(&address).expect("free: not an used adress");
+    let elem = HeapElement::new(address, size);
+    self.free_blocks.push(elem);
+  }
+}
 
 #[derive(Debug,Clone,Copy)]
 enum CInstruction {
@@ -289,7 +350,10 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
   }
 
   registers[Register::SP.number()] = (INSTRUCTION_START - 4) as i32;
-  let mut heap = (INSTRUCTION_START >> 1) as i32;
+  const HEAP_START: i32 = (INSTRUCTION_START >> 1) as i32;
+  const HEAP_END: i32 = (INSTRUCTION_START - 4) as i32;
+
+  let mut heap = HeapManager::new(HEAP_START, HEAP_END - HEAP_START);
   let mut pc = 0;
   let mut prev_pc = 0;
   let mut break_on = -1;
@@ -381,8 +445,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
           }
           9 => {
             let size = registers[10];
-            registers[10] = heap;
-            heap += size;
+            registers[10] = heap.alloc(size);
           }
           10 => {
             return;
@@ -474,6 +537,11 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
                 }
               }
             }
+          }
+
+          301 => {
+            let address = registers[10];
+            heap.free(address);
           }
 
           #[cfg(feature = "graphics")]
@@ -575,6 +643,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
                         for c in 0..ly {
                           if layers[ly-c-1][t] != 0 {
                             which[t] = ly-c-1;
+                            break;
                           }
                         }
                       }

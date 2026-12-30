@@ -37,8 +37,13 @@ impl Stack {
   }
 
   pub fn get(&mut self, name: &Symbol) -> Option<&usize> {
-    let i = *self.stack_scope.last().unwrap();
-    return self.stack_vals.get(&i).and_then(|sc| sc.get(name));
+    for i in self.stack_scope.iter().rev() {
+      let p = self.stack_vals.get(i).and_then(|sc| sc.get(name));
+      if p.is_some() {
+        return p;
+      }
+    }
+    return None;
   }
 
   pub fn push(&mut self) {
@@ -52,6 +57,7 @@ impl Stack {
 
   pub fn restart_scope(&mut self) {
     self.stack_scope_last = 0;
+    self.stack_scope = vec![0];
   }
 }
 

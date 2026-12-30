@@ -1,0 +1,23 @@
+#test-interpreter-only
+
+struct Test
+  word a
+  word b
+end
+
+function main
+  let &Test ta = @malloc(@sizeof(Test))
+  ta.a = 10
+  ta.b = 20
+  @println(ta)
+  @println(ta.a)
+  @println(ta.b)
+  @free(ta)
+
+  let &Test tb = @malloc(@sizeof(Test))
+  tb.a = 30
+  tb.b = 40
+  @println(tb)
+  @println(tb.a)
+  @println(tb.b)
+end

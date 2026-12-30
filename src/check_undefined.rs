@@ -61,15 +61,15 @@ impl Variables {
 }
 
 
-pub fn check_undefined(top: &Top, symbol_map: &HashMap<String, usize>, opt: &Opts) {
-  check_undefined_w(top, symbol_map, true, opt);
+pub fn check_undefined(top: &Top, symbol_map: &HashMap<String, usize>, opt: &Opts) -> HashMap<Symbol,String> {
+  return check_undefined_w(top, symbol_map, true, opt);
 }
 
-pub fn check_undefined_without_closures(top: &Top, symbol_map: &HashMap<String, usize>, opt: &Opts) {
-  check_undefined_w(top, symbol_map, false, opt);
+pub fn check_undefined_without_closures(top: &Top, symbol_map: &HashMap<String, usize>, opt: &Opts) -> HashMap<Symbol,String> {
+  return check_undefined_w(top, symbol_map, false, opt);
 }
 
-fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closures: bool, opt: &Opts) {
+fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closures: bool, opt: &Opts) -> HashMap<Symbol,String>  {
   let mut vars = Variables::new(check_closures);
   for (name, id) in symbol_map {
     vars.names.insert(Symbol(*id), name.clone());
@@ -99,6 +99,7 @@ fn check_undefined_w(top: &Top, symbol_map: &HashMap<String, usize>, check_closu
     check_undefined_in_body(&function.body, &mut vars);
     vars.pop();
   }
+  return vars.names;
 }
 
 fn check_undefined_in_body(body: &Vec<Statement>, vars: &mut Variables) {

@@ -8,7 +8,7 @@ ParamList = _{ "(" ~ Params? ~ ")" }
 Params = { (GTypePtr? ~ Identifier ~ ",")* ~ GTypePtr? ~ Identifier }
 
 StructDefinition = { "struct" ~ Identifier ~ Break ~ (FieldType ~ Identifier ~ Break)+ ~ "end" ~ Break }
-FieldType = { TypePtrRef? ~ ("word" | "byte" | Identifier) }
+FieldType = { TypePtrRef? ~ ("word" | "byte" | "function" | "closure" | Identifier) }
 
 Directive = { IncludeStdDirective | IncludeDirective | DefineDirective }
 

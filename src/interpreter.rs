@@ -35,7 +35,32 @@ use std::future::Future;
 #[cfg(feature = "graphics")]
 use crate::graphics::*;
 
-type LabelMap = HashMap<Symbol, usize>;
+struct LabelMap {
+  addresses: HashMap<Symbol, usize>,
+  names: HashMap<Symbol, String>,
+}
+
+impl std::ops::Index<&Symbol> for LabelMap {
+  type Output = usize;
+
+  fn index(&self, index: &Symbol) -> &Self::Output {
+    #[cfg(feature = "debug_extra")]
+    return self.addresses.get(index).expect(&format!("undefined label: {}", self.names.get(index).unwrap_or(&format!("%{}", index.0))));
+
+    #[cfg(not(feature = "debug_extra"))]
+    return self.addresses[index];
+  }
+}
+
+impl LabelMap {
+  fn new(names: HashMap<Symbol, String>) -> Self {
+    LabelMap { names, addresses: HashMap::new() }
+  }
+
+  fn insert(&mut self, sym: Symbol, addr: usize) {
+    self.addresses.insert(sym, addr);
+  }
+}
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 struct HeapElement {
@@ -93,6 +118,10 @@ impl HeapManager {
   }
 
   fn free(&mut self, address: i32) {
+    #[cfg(feature = "debug_extra")]
+    let size = self.used_blocks.remove(&address).expect(&format!("free: not an used address: {}", address));
+
+    #[cfg(not(feature = "debug_extra"))]
     let size = self.used_blocks.remove(&address).expect("free: not an used adress");
     let elem = HeapElement::new(address, size);
     self.free_blocks.push(elem);
@@ -152,10 +181,10 @@ enum CInstruction {
 
 
 #[cfg(feature = "graphics")]
-pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
+pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Symbol,String>) {
   let (tx, rx) = channel();
   let (ty, ry) = channel();
-  let handle = thread::spawn(|| interpret_inner(text, data, tx, ry));
+  let handle = thread::spawn(|| interpret_inner(text, data, tx, ry, names));
   if let Ok((w, h, sc, graphics_memory)) = rx.recv() {
     graphics_main(w, h, sc, graphics_memory, ty).block_on();
   }
@@ -163,16 +192,16 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
 }
 
 #[cfg(not(feature = "graphics"))]
-pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>) {
-  interpret_inner(text, data, (), ());
+pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Symbol,String>) {
+  interpret_inner(text, data, (), (), names);
 }
 
-pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry: ReceiverQ) {
+pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry: ReceiverQ, names: HashMap<Symbol,String>) {
   const INSTRUCTION_START: usize = 16777216;
   const MASK: [i32; 4] = [0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000u32 as i32];
   const SHIFT: [i32; 4] = [0, 8, 16, 24];
 
-  let mut label_map = LabelMap::new();
+  let mut label_map = LabelMap::new(names);
   let mut registers = [0i32; 32];
   let mut memory = vec![0i32; 4194304];
   let mut instructions = vec![CInstruction::Blank; 1048576];
@@ -276,7 +305,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
           _ => { i = j << 2; }
         }
       }
-      _ => {}
+      _ => unreachable!()
     }
   }
 
@@ -286,6 +315,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
       Instruction::Label(label) => {
         label_map.insert(*label, i);
       }
+      Instruction::Blank => {}
       _ => { i += 4; }
     }
   }

@@ -68,14 +68,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         todo!();
       } else {
         if let Ok(string) = read_to_string(&args[0]) {
-          let (data, mut text, main) = compile::lower(&string, &args[0], &stdlib, &opts);
+          let (data, mut text, main, names) = compile::lower(&string, &args[0], &stdlib, &opts);
           let mut ftext = vec![
             machine_ast::Instruction::JAL(machine_ast::Register::RA, main),
             machine_ast::Instruction::AddI(machine_ast::Register::A7, machine_ast::Register::Zero, 10),
             machine_ast::Instruction::ECall
           ];
           ftext.append(&mut text);
-          interpreter::interpret(ftext, data);
+          interpreter::interpret(ftext, data, names);
         }
       }
     } else {

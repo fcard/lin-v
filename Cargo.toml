@@ -23,4 +23,5 @@ optional = true
 
 [features]
 graphics = ["dep:wgpu","dep:winit","dep:pollster","dep:env_logger","dep:log","dep:bytemuck", "dep:image", "dep:byteorder" ]
-nargs = []
+debug_extra = []
+default = ["debug_extra"]

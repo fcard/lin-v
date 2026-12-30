@@ -202,6 +202,10 @@ impl Value {
         return Value::Immediate(b as i16).into_register(r, result, &ls);
       }
 
+      Value::Var(_, Var::Function(Symbol(0))) => {
+        panic!("Untyped function cannot be referenced");
+      }
+
       Value::Var(_, Var::Function(name)) => {
         match r {
           Some(reg) => {
@@ -472,7 +476,9 @@ impl LowerState {
     self.max_reg = ls.max_reg;
     self.variables = ls.variables;
     self.stack = ls.stack;
-    self.spill = ls.spill;
+    if ls.spill > self.spill {
+      self.spill = ls.spill;
+    }
   }
 
   fn peek_register(&mut self) -> Option<Register> {
@@ -556,7 +562,7 @@ impl LowerState {
 
 pub fn compile(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> String {
   let mut result = Vec::new();
-  let (data, text, main) = lower(src, path, stdlib, opt);
+  let (data, text, main, _) = lower(src, path, stdlib, opt);
   if !data.is_empty() {
     result.push(String::from(".data"));
   }
@@ -733,12 +739,12 @@ fn compile_reg(reg: Register) -> &'static str {
   }
 }
 
-pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> (Vec<Directive>, Vec<Instruction>, Symbol) {
+pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> (Vec<Directive>, Vec<Instruction>, Symbol, HashMap<Symbol,String>) {
   use Register::*;
   let (mut ast, symbol_map) = parse(src, absolute(path).unwrap(), stdlib, opt).unwrap(); 
   find_struct_sizes(&mut ast);
   eval_consts(&mut ast);
-  check_undefined(&ast, &symbol_map, opt);
+  let names = check_undefined(&ast, &symbol_map, opt);
   find_return_types(&mut ast);
   ast = infer_types(ast);
   let main = symbol_map.get("main").expect("cannot find main function");
@@ -871,7 +877,7 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts
     instructions.push(Instruction::JALR(Zero, RA, 0));
   }
 
-  return (data_res, instructions.into_iter().collect(), Symbol(*main));
+  return (data_res, instructions.into_iter().collect(), Symbol(*main), names);
 }
 
 fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerState) {
@@ -1130,13 +1136,13 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
             if vpx.requires_register_to_load() {
               ls.with2_register(&mut result, |r,rt1,rt2,ls| {
                 let rv = vpx.into_register(Some(rt2), r, &ls);
-                r.push(Instruction::LA(rt1, p, offset));
+                r.push(Instruction::LA(rt1, name, offset));
                 r.push(Instruction::sx(t, rv, rt1, 0));
               });
             } else {
               ls.with_register(&mut result, |r,rt,ls| {
                 let rv = vpx.into_register(None, r, &ls);
-                r.push(Instruction::LA(rt, p, offset));
+                r.push(Instruction::LA(rt, name, offset));
                 r.push(Instruction::sx(t, rv, rt, 0));
               });
             }

@@ -24,7 +24,7 @@ impl Types {
       GlobalType::Closure(name, _) => name,
       _ => panic!("not a callable"),
     };
-    self.ts.last_call = self.ts.funcs.get(&ft).cloned().unwrap();
+    self.ts.last_call = self.ts.funcs.get(&ft).cloned().unwrap_or(ReturnType::Inconsistent);
   }
 
   fn contains_key(&self, sym: &Symbol) -> bool {

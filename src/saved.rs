@@ -118,6 +118,9 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
       Statement::Meta(Meta::StartScope) => {
         saved.stack_vals.push();
       }
+      Statement::Block(body) => {
+        find_saved_in_body(body, saved, depth);
+      }
       Statement::Meta(Meta::EndScope) => {
         saved.stack_vals.pop();
       }
@@ -272,6 +275,7 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
           }
         }
       }
+
       Statement::CallLoc(name, params) => {
         for param in params {
           find_saved_in_param(param, saved);
@@ -414,11 +418,29 @@ fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
     Expr::Unary(op, rhs) => {
       find_saved_in_expr(&rhs, saved);
     }
+    Expr::Ret(n) => {
+      if *n < saved.args.len() {
+        find_saved_in_expr(&Expr::Loc(SymLoc(saved.args[*n], GlobalType::Unknown, 0)), saved);
+      }
+    }
     Expr::LocIndex(SymLoc(p,_,_), SimpleIndex::Loc(SymLoc(i,_,_))) => {
       find_saved_in_expr(&ELOC(*p), saved);
       find_saved_in_expr(&ELOC(*i), saved);
     }
+    Expr::RefLocIndex(SymLoc(p,_,_), SimpleIndex::Loc(SymLoc(i,_,_))) => {
+      find_saved_in_expr(&ELOC(*p), saved);
+      find_saved_in_expr(&ELOC(*i), saved);
+    }
     Expr::LocIndex(SymLoc(p,_,_), _) => {
+      find_saved_in_expr(&ELOC(*p), saved);
+    }
+    Expr::RefLocIndex(SymLoc(p,_,_), _) => {
+      find_saved_in_expr(&ELOC(*p), saved);
+    }
+    Expr::RefField(SymLoc(p,_,_), _, _) => {
+      find_saved_in_expr(&ELOC(*p), saved);
+    }
+    Expr::RefRefField(SymLoc(p,_,_), _, _) => {
       find_saved_in_expr(&ELOC(*p), saved);
     }
     _ => {}
@@ -461,7 +483,7 @@ fn find_saved_in_param(expr: &Expr, saved: &mut SavedMap) {
       find_saved_in_param(&rhs, saved);
     }
     Expr::Ret(n) => {
-      if saved.args.len() <= *n {
+      if *n < saved.args.len() {
         find_saved_in_param(&Expr::Loc(SymLoc(saved.args[*n], GlobalType::Unknown, 0)), saved);
       }
     }
@@ -470,7 +492,20 @@ fn find_saved_in_param(expr: &Expr, saved: &mut SavedMap) {
       find_saved_in_param(&ELOC(*i), saved);
     }
     Expr::LocIndex(SymLoc(p,_,_), _) => {
-      find_saved_in_expr(&ELOC(*p), saved);
+      find_saved_in_param(&ELOC(*p), saved);
+    }
+    Expr::RefLocIndex(SymLoc(p,_,_), SimpleIndex::Loc(SymLoc(i,_,_))) => {
+      find_saved_in_param(&ELOC(*p), saved);
+      find_saved_in_param(&ELOC(*i), saved);
+    }
+    Expr::RefLocIndex(SymLoc(p,_,_), _) => {
+      find_saved_in_param(&ELOC(*p), saved);
+    }
+    Expr::RefField(SymLoc(p,_,_), _, _) => {
+      find_saved_in_param(&ELOC(*p), saved);
+    }
+    Expr::RefRefField(SymLoc(p,_,_), _, _) => {
+      find_saved_in_param(&ELOC(*p), saved);
     }
     _ => {}
   }

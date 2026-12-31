@@ -486,6 +486,10 @@ where GlobalType: From<T> {
       return find_expr_type(p.as_ref(), ts).deref();
     }
 
+    Expr::RefIndex(p, _) => {
+      return find_expr_type(&Expr::LValue(p.clone()), ts);
+    }
+
     Expr::Reference(p) => {
       return find_expr_type(&Expr::LValue(p.clone()), ts).sref();
     }

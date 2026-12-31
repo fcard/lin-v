@@ -473,6 +473,7 @@ impl LowerState {
 
   fn update(&mut self, ls: LowerState) {
     self.symbol_n = ls.symbol_n;
+    self.reg_n = ls.reg_n;
     self.max_reg = ls.max_reg;
     self.variables = ls.variables;
     self.stack = ls.stack;
@@ -850,8 +851,8 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts
         vars.insert(ast.nargs, Var::LocalReg(A7, GlobalType::Word(0)));
       }
     }
-
-    let (lbody, ls) = lower_body(LowerState::new(vars, treg, sreg, end, symbol_n+1, 0, 0, saved, stack, 0, 0, structs.clone(), opt, nargs_required.clone()), body);
+    let mut ls = LowerState::new(vars, treg, sreg, end, symbol_n+1, 0, 0, saved, stack, 0, function.stack_size, structs.clone(), opt, nargs_required.clone());
+    let lbody = lower_body(&mut ls, body);
     symbol_n = ls.symbol_n;
     instructions.push(Instruction::Label(name));
     let n = function.saved.len() + ls.max_reg;
@@ -880,13 +881,12 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts
   return (data_res, instructions.into_iter().collect(), Symbol(*main), names);
 }
 
-fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerState) {
+fn lower_body(ls: &mut LowerState, ast: Vec<Statement>) -> Instructions {
   let mut result = Instructions::new();
   for stmt in ast {
     match stmt {
       Statement::Block(s) => {
-        let (p,n) = lower_body(ls.clone(), s);
-        ls.update(n);
+        let p = lower_body(ls, s);
         result.append(p);
       }
 
@@ -894,10 +894,9 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
         let elabel = Symbol(ls.symbol_n);
         ls.symbol_n += 1;
 
-        let (b,n0) = lower_boolean_expr(ls.clone(), condition, elabel);
-        let (p,n1) = lower_body(n0, body);
-        let (q,n2) = lower_body(n1, elsc);
-        ls.update(n2);
+        let b = lower_boolean_expr(ls, condition, elabel);
+        let p = lower_body(ls, body);
+        let q = lower_body(ls, elsc);
       
         result.append(b.prefix);
         result.append(b.branch);
@@ -950,7 +949,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
       Statement::AssignmentRefField(SymLoc(name,t,offset), foff, ft, value) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
-        let vvx = Value::from_expr(value, &mut ls);
+        let vvx = Value::from_expr(value, ls);
 
         match nx {
           Var::LocalReg(rd, _) => {
@@ -1471,7 +1470,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
 
       Statement::AssignmentLoc(SymLoc(name,t,offset), value @ (Expr::Word(_) | Expr::RefField(_,_,_) | Expr::RefRefField(_,_,_))) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
-        let vvx = Value::from_expr(value, &mut ls);
+        let vvx = Value::from_expr(value, ls);
         if let Value::Immediate(wx) = vvx {
           match nx {
             Var::LocalReg(rd,_) => {
@@ -1578,8 +1577,8 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
       }
       Statement::AssignmentLoc(SymLoc(name,t,offset), Expr::Binary(lhs, op, rhs)) => {
         let nx = ls.variables.get(&name).cloned().unwrap();
-        let vpx = Value::from_expr(*lhs, &mut ls);
-        let vqx = Value::from_expr(*rhs, &mut ls);
+        let vpx = Value::from_expr(*lhs, ls);
+        let vqx = Value::from_expr(*rhs, ls);
 
         if let Value::Immediate(w) = vqx {
           let instruction_fn_x = match op {
@@ -1785,7 +1784,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           let ax = areg.pop().unwrap();
           ls.variables.insert(sym, Var::LocalReg(ax,GlobalType::Word(0)));
           let aloc = SymLoc(sym, GlobalType::Word(0), 0);
-          let (a, n) = lower_body(ls.clone(), vec![Statement::AssignmentLoc(aloc, value)]);
+          let a = lower_body(ls, vec![Statement::AssignmentLoc(aloc, value)]);
           result.append(a);
         }
         match func {
@@ -1840,7 +1839,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           let ax = areg.pop().unwrap();
           ls.variables.insert(sym, Var::LocalReg(ax,GlobalType::Word(0)));
           let aloc = SymLoc(sym, GlobalType::Word(0), 0);
-          let (mut a, n) = lower_body(ls.clone(), vec![Statement::AssignmentLoc(aloc, value)]);
+          let mut a = lower_body(ls, vec![Statement::AssignmentLoc(aloc, value)]);
           result.append(a);
         }
         match func {
@@ -1889,7 +1888,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           let ax = areg.pop().unwrap();
           ls.variables.insert(sym, Var::LocalReg(ax,GlobalType::Word(0)));
           let aloc = SymLoc(sym, GlobalType::Word(0), 0);
-          let (mut a, n) = lower_body(ls.clone(), vec![Statement::AssignmentLoc(aloc, value)]);
+          let mut a = lower_body(ls, vec![Statement::AssignmentLoc(aloc, value)]);
           result.append(a);
         }
         match name {
@@ -2010,7 +2009,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
       }
       Statement::Meta(Meta::StartScope) => {
         ls.stack.push();
-        ls.variables = ls.variables.push();
+        ls.variables = ls.variables.clone().push();
       }
       Statement::Meta(Meta::EndScope) => {
         for (n,v) in ls.variables.current() {
@@ -2019,7 +2018,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
           }
         }
         ls.stack.pop();
-        ls.variables = ls.variables.pop().unwrap();
+        ls.variables = ls.variables.clone().pop().unwrap();
       }
       Statement::Meta(_) => {}
       ex => {
@@ -2027,7 +2026,7 @@ fn lower_body(mut ls: LowerState, ast: Vec<Statement>) -> (Instructions, LowerSt
       }
     }
   }
-  return (result, ls);
+  return result;
 }
 
 struct Branch {
@@ -2044,7 +2043,7 @@ struct ExprRegister {
   suffix: Instructions,
 }
 
-fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (Branch, LowerState) {
+fn lower_boolean_expr(ls: &mut LowerState, ast: BooleanExpr, label: Symbol) -> Branch {
   let mut prefix = Instructions::new();
   let mut branch = Instructions::new();
   let mut bstart = Instructions::new();
@@ -2116,17 +2115,17 @@ fn lower_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (B
     }
 
     BooleanExpr::Not(negated) => {
-      return lower_negated_boolean_expr(ls.clone(), *negated, label);
+      return lower_negated_boolean_expr(ls, *negated, label);
     }
 
     a => {
       panic!("lowering failed: {:?}", a);
     }
   }
-  return (Branch { prefix, branch, bstart, suffix }, ls)
+  return Branch { prefix, branch, bstart, suffix };
 }
 
-fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbol) -> (Branch, LowerState) {
+fn lower_negated_boolean_expr(ls: &mut LowerState, ast: BooleanExpr, label: Symbol) -> Branch {
   let mut prefix = Instructions::new();
   let mut branch = Instructions::new();
   let mut bstart = Instructions::new();
@@ -2152,16 +2151,28 @@ fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbo
     }
 
     BooleanExpr::ComparisonSym(SymLoc(lhs,lt,lo), op, SymLoc(rhs,rt,ro)) => {
-      let r0 = match ls.variables.get(&lhs) {
-        Some(Var::LocalReg(r,_)) => *r,
-        Some(_) => panic!("lowering failed"),
-        None => panic!("variable not defined"),
-      };
-      let r1 = match ls.variables.get(&rhs) {
-        Some(Var::LocalReg(r,_)) => *r,
-        Some(_) => panic!("lowering failed"),
-        None => panic!("variable not defined"),
-      };
+      let v0 = ls.variables.get(&lhs).expect("variable not defined");
+      let v1 = ls.variables.get(&rhs).expect("variable not defined");
+
+      let vv0 = Value::Var(SymLoc(lhs,lt,lo), *v0);
+      let vv1 = Value::Var(SymLoc(rhs,rt,ro), *v1);
+
+      let mut r0 = Register::Zero;
+      let mut r1 = Register::Zero;
+      if vv0.requires_register_to_load() && vv1.requires_register_to_load() {
+        ls.with2_register(&mut prefix, |r,rt1,rt2,ls| {
+          r0 = vv0.into_register(Some(rt1), r, &ls);
+          r1 = vv1.into_register(Some(rt2), r, &ls);
+        });
+      } else if vv0.requires_register_to_load() || vv1.requires_register_to_load() {
+        ls.with_register(&mut prefix, |r,rt,ls| {
+          r0 = vv0.into_register(Some(rt), r, &ls);
+          r1 = vv1.into_register(Some(rt), r, &ls);
+        });
+      } else {
+        r0 = vv0.into_register(None, &mut prefix, &ls);
+        r1 = vv1.into_register(None, &mut prefix, &ls);
+      }
 
       match op {
         ComparisonOperator::Eq => {
@@ -2186,12 +2197,12 @@ fn lower_negated_boolean_expr(mut ls: LowerState, ast: BooleanExpr, label: Symbo
     }
 
     BooleanExpr::Not(negated) => {
-      return lower_boolean_expr(ls.clone(), *negated, label);
+      return lower_boolean_expr(ls, *negated, label);
     }
     _ => {
       panic!("lowering failed");
     }
   }
-  return (Branch { prefix, branch, bstart, suffix }, ls)
+  return Branch { prefix, branch, bstart, suffix };
 }
 

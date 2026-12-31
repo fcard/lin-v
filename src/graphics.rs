@@ -1,5 +1,6 @@
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, mpsc::Sender};
+use std::thread::sleep;
 use bytemuck::{Pod, Zeroable};
 use wgpu::util::DeviceExt;
 use byteorder::{LittleEndian, WriteBytesExt};
@@ -7,9 +8,10 @@ use std::time::{Duration, Instant};
 
 use winit::{
   event::{Event, WindowEvent, KeyEvent},
-  event_loop::{ControlFlow, EventLoop},
-  window::{Window, WindowBuilder},
+  event_loop::{ControlFlow, EventLoop, ActiveEventLoop},
+  window::{Window, WindowId},
   keyboard::{PhysicalKey, KeyCode},
+  application::ApplicationHandler,
 };
 
 use image::{
@@ -641,40 +643,58 @@ fn get_num_from_key(k: KeyCode) -> usize {
   }
 }
 
-pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mutex<Vec<i32>>>, ty: Sender<()>) {
-  let event_loop = EventLoop::new().unwrap();
+struct App<'w> {
+  w: u32,
+  h: u32,
+  scale: u32,
+  state: Option<State<'w>>,
+  pressed_keys: HashSet<usize>,
+  target_time: Instant,
+  graphics_memory: Arc<Mutex<Vec<i32>>>,
+  ty: Sender<bool>,
+}
 
-  env_logger::init();
-  event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now()));
-  let window = Arc::new(
-      WindowBuilder::new()
-        .with_title("LIN-V")
-        .with_inner_size(winit::dpi::LogicalSize::new((w*scale)/1000, (h*scale)/1000))
-        .build(&event_loop)
-        .unwrap());
+impl<'w> ApplicationHandler for App<'w> {
+  fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+    let window = Arc::new(
+      event_loop.create_window(
+        Window::default_attributes()
+         .with_title("LIN-V")
+         .with_inner_size(winit::dpi::LogicalSize::new((self.w*self.scale)/1000, (self.h*self.scale)/1000))
+        ).unwrap());
 
-  let mut state = pollster::block_on(State::new(w, h, window.clone(), Arc::clone(&graphics_memory)));
-  let mut pressed_keys = HashSet::new();
-  let mut target_time = Instant::now();
+    self.state = Some(pollster::block_on(State::new(self.w, self.h, window, Arc::clone(&self.graphics_memory))));
+  }
+  
+  fn  about_to_wait(&mut self, elwt: &ActiveEventLoop) {
+    let window_is_open;
+    {
+      let mut gm = self.graphics_memory.lock().unwrap();
+      window_is_open = gm[0];
+    }
+    if window_is_open == 0 {
+      elwt.exit();
+    }
+  }
 
-  event_loop.run(move |event, elwt| match event {
-    Event::WindowEvent { event, window_id } if window_id == state.window.id() => {
+  fn window_event(&mut self, elwt: &ActiveEventLoop, window_id: WindowId, event: WindowEvent) {
+    if let Some(mut state) = self.state.as_mut() && window_id == state.window.id() {
       match event {
         WindowEvent::CloseRequested => {
           {
-            let mut gm = graphics_memory.lock().unwrap();
+            let mut gm = self.graphics_memory.lock().unwrap();
             gm[0] = 0;
           }
           elwt.exit();
         }
-        WindowEvent::KeyboardInput { event: KeyEvent { physical_key: PhysicalKey::Code(keycode), state, repeat: false, .. }, .. } => {
+        WindowEvent::KeyboardInput { event: KeyEvent { physical_key: PhysicalKey::Code(keycode), state: keystate, repeat: false, .. }, .. } => {
           let i = get_num_from_key(keycode) + 128;
-          let mut gm = graphics_memory.lock().unwrap();
-          if state.is_pressed() {
-            pressed_keys.insert(i);
+          let mut gm = self.graphics_memory.lock().unwrap();
+          if keystate.is_pressed() {
+            self.pressed_keys.insert(i);
             gm[i] = 1;
           } else {
-            pressed_keys.remove(&i);
+            self.pressed_keys.remove(&i);
             gm[i] = 0;
           }
         }
@@ -682,39 +702,40 @@ pub async fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mute
         WindowEvent::Resized(physical_size) => state.resize(physical_size),
         WindowEvent::RedrawRequested => {
           let current_time = Instant::now();
-          if current_time >= target_time {
+          if current_time >= self.target_time {
+            state.update_graphics();
             state.render();
-            let mut gm = graphics_memory.lock().unwrap();
+            let mut gm = self.graphics_memory.lock().unwrap();
             let frame_time = Duration::from_nanos(1_000_000_000/(1+(gm[3] as u64)));
-            target_time = current_time + frame_time;
+            self.target_time = current_time + frame_time;
             if gm[2] == 1 {
-              ty.send(());
+              self.ty.send(true);
               gm[2] = 0;
             } else if gm[2] > 1 {
               gm[2] -= 1;
             }
-            for key in &pressed_keys {
+            for key in &self.pressed_keys {
               gm[*key] += 1;
             }
           }
+          sleep((self.target_time - current_time)/2);
+          state.window.request_redraw();
         }
         _ => {}
       }
     }
-    Event::AboutToWait => {
-      let window_is_open;
-      {
-        let mut gm = graphics_memory.lock().unwrap();
-        window_is_open = gm[0];
-      }
-      if window_is_open == 1 {
-        state.update_graphics();
-        state.window.request_redraw();
-        elwt.set_control_flow(ControlFlow::WaitUntil(target_time));
-      } else {
-        elwt.exit();
-      }
-    }
-    _ => {}
-  }).unwrap();
+  }
 }
+
+pub fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mutex<Vec<i32>>>, ty: Sender<bool>) {
+  let event_loop = EventLoop::new().unwrap();
+
+  env_logger::init();
+  event_loop.set_control_flow(ControlFlow::Poll);
+  let mut target_time = Instant::now();
+  let mut pressed_keys = HashSet::new();
+
+  let mut app = App { w, h, scale, state: None, pressed_keys, target_time, ty, graphics_memory };
+  event_loop.run_app(&mut app);
+}
+

@@ -18,7 +18,7 @@ type SenderP = Sender<(u32, u32, u32, Arc<Mutex<Vec<i32>>>)>;
 type SenderP = ();
 
 #[cfg(feature = "graphics")]
-type ReceiverQ = Receiver<()>;
+type ReceiverQ = Receiver<bool>;
 
 #[cfg(not(feature = "graphics"))]
 type ReceiverQ = ();
@@ -186,7 +186,7 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Sy
   let (ty, ry) = channel();
   let handle = thread::spawn(|| interpret_inner(text, data, tx, ry, names));
   if let Ok((w, h, sc, graphics_memory)) = rx.recv() {
-    graphics_main(w, h, sc, graphics_memory, ty).block_on();
+    graphics_main(w, h, sc, graphics_memory, ty);
   }
   handle.join();
 }

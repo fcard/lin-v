@@ -3,7 +3,7 @@ include:std "graphics.lv"
 include:std "key.lv"
 include:std "math.lv"
 
-const word R = 14
+const word R = 2
 
 function main
   let reg x = (200 - 16) << R
@@ -23,16 +23,16 @@ function main
     @image:clear(icon, x >> R, y >> R, 1)
 
     if (*KEY:SPACE > 0) && ((speed:y == 0) && (y == (368 <<  R)))
-      speed:y = -1536
-    elseif (y < (368 << R)) && (speed:y < 1536)
+      speed:y = -24
+    elseif (y < (368 << R)) && (speed:y < 24)
       speed:y += 1
     end
 
     if (*KEY:A > 0) && (*KEY:D > 0)
       speed:x -= sign(speed:x)
-    elseif (*KEY:A > 0) && (speed:x > -512)
+    elseif (*KEY:A > 0) && (speed:x > -16)
       speed:x -= 1 
-    elseif (*KEY:D > 0) && (speed:x < 512)
+    elseif (*KEY:D > 0) && (speed:x < 16)
       speed:x += 1 
     else
       speed:x -= sign(speed:x)
@@ -49,7 +49,7 @@ function main
     let reg spy = abs(speed:y)
 
     @image:load(icon, x >> R, y >> R, 1)
-    @image:show((x-spx) >> R, (y-spy) >> R, ((32 << R)+spx) >> R, ((32 << R)+spy) >> R)
+    @image:show((x-spx) >> R, (y-spy) >> R, ((32 << R)+(2*spx)) >> R, ((32 << R)+(2*spy)) >> R)
     @sleep:frame(1)
   end
 end

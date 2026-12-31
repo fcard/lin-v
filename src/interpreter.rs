@@ -613,6 +613,7 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
                   let mut y  = registers[12];
                   let mut ly = registers[13] as usize;
                   let mut inv_x = (registers[10] & 1) == 1;
+                  let mut inv_y = (registers[10] & 2) == 2;
 
                   let mut w = memory[k];
                   let mut h = memory[k+1];
@@ -620,33 +621,32 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
 
                   let gw = gwidth as i32;
                   let gh = gheight as i32;
-       
-                  if inv_x {
-                    for j in y..(h+y) {
-                      for i in (x..(w+x)).rev() {
-                        if i >= 0 && i < gw && j >= 0 && j < gh && ((memory[k] as u32) & 0xff000000) != 0 {
-                          let t = (i + j*gw) as usize;
-                          layers[ly][t] = memory[k];
-                          if which[t] < ly {
-                            which[t] = ly;
+
+                  macro_rules! load {
+                    ($interval_x: expr, $interval_y: expr) => {
+                      for j in $interval_y {
+                        for i in $interval_x {
+                          if i >= 0 && i < gw && j >= 0 && j < gh && ((memory[k] as u32) & 0xff000000) != 0 {
+                            let t = (i + j*gw) as usize;
+                            layers[ly][t] = memory[k];
+                            if which[t] < ly {
+                              which[t] = ly;
+                            }
                           }
+                          k += 1;
                         }
-                        k += 1;
                       }
                     }
+                  }
+
+                  if inv_x && inv_y {
+                    load!((x..(x+w)).rev(), (y..(y+h)).rev())
+                  } else if inv_x {
+                    load!((x..(x+w)).rev(), y..(y+h))
+                  } else if inv_y {
+                    load!(x..(x+w), (y..(y+h)).rev())
                   } else {
-                    for j in y..(h+y) {
-                      for i in x..(w+x) {
-                        if i >= 0 && i < gw && j >= 0 && j < gh && ((memory[k] as u32) & 0xff000000) != 0 {
-                          let t = (i + j*gw) as usize;
-                          layers[ly][t] = memory[k];
-                          if which[t] < ly {
-                            which[t] = ly;
-                          }
-                        }
-                        k += 1;
-                      }
-                    }
+                    load!(x..(x+w), y..(y+h))
                   }
                 }
               }

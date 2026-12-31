@@ -666,7 +666,7 @@ impl<'w> ApplicationHandler for App<'w> {
     self.state = Some(pollster::block_on(State::new(self.w, self.h, window, Arc::clone(&self.graphics_memory))));
   }
   
-  fn  about_to_wait(&mut self, elwt: &ActiveEventLoop) {
+  fn about_to_wait(&mut self, elwt: &ActiveEventLoop) {
     let window_is_open;
     {
       let mut gm = self.graphics_memory.lock().unwrap();
@@ -718,8 +718,12 @@ impl<'w> ApplicationHandler for App<'w> {
               gm[*key] += 1;
             }
           }
-          sleep((self.target_time - current_time)/2);
-          state.window.request_redraw();
+          let p = (self.target_time - current_time)/2;
+          let w = Arc::clone(&state.window); 
+          std::thread::spawn(move || {
+            sleep(p);
+            w.request_redraw();
+          });
         }
         _ => {}
       }
@@ -731,7 +735,7 @@ pub fn graphics_main(w: u32, h: u32, scale: u32, graphics_memory: Arc<Mutex<Vec<
   let event_loop = EventLoop::new().unwrap();
 
   env_logger::init();
-  event_loop.set_control_flow(ControlFlow::Poll);
+  event_loop.set_control_flow(ControlFlow::Wait);
   let mut target_time = Instant::now();
   let mut pressed_keys = HashSet::new();
 

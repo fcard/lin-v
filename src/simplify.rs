@@ -113,7 +113,10 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
         body.push(Statement::Goto(end));
         elsc.push(Statement::Label(end));
         let (mut stmt, n) = simplify_statement(Statement::If(*lhs, vec![Statement::If(*rhs, body, vec![])], vec![]), ts, sn+1);
-        let (mut etmt, n) = simplify_body(elsc, ts, n);
+
+        elsc.insert(0, Statement::Meta(Meta::StartScope));
+        elsc.push(Statement::Meta(Meta::EndScope));
+        ts.push(); let (mut etmt, n) = simplify_body(elsc, ts, n); ts.pop();
         stmt.append(&mut etmt);
         return (stmt, n);
       }
@@ -124,18 +127,23 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
       let start = Symbol(sn);
       let end = Symbol(sn+1);
       new_stmt.append(&mut vec![
-        Statement::Meta(Meta::StartScope),
         Statement::If(*lhs, vec![Statement::Goto(start)], vec![]),
         Statement::If(*rhs, vec![Statement::Goto(start)], vec![]),
+        Statement::Meta(Meta::StartScope),
       ]);
-      new_stmt.append(&mut elsc);
+      ts.push(); let (mut etmt, n) = simplify_body(elsc, ts, sn+2); ts.pop();
+      new_stmt.append(&mut etmt);
       new_stmt.append(&mut vec![
+        Statement::Meta(Meta::EndScope),
         Statement::Goto(end),
-        Statement::Label(start)
+        Statement::Label(start),
+        Statement::Meta(Meta::StartScope),
       ]);
-      new_stmt.append(&mut body);
+      ts.push(); let (mut bstmt, n) = simplify_body(body, ts, n); ts.pop();
+      new_stmt.append(&mut bstmt);
+      new_stmt.push(Statement::Meta(Meta::EndScope));
       new_stmt.push(Statement::Label(end));
-      return simplify_body(new_stmt, ts, sn+2);
+      return simplify_body(new_stmt, ts, n);
     }
 
     Statement::If(BooleanExpr::Not(condition), mut body, mut elsc) => {
@@ -147,13 +155,17 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
           new_stmt.append(&mut vec![
             Statement::If(BooleanExpr::Not(lhs), vec![Statement::Goto(start)], vec![]),
             Statement::If(BooleanExpr::Not(rhs), vec![Statement::Goto(start)], vec![]),
+            Statement::Meta(Meta::StartScope),
           ]);
           new_stmt.append(&mut elsc);
           new_stmt.append(&mut vec![
+            Statement::Meta(Meta::EndScope),
             Statement::Goto(end),
-            Statement::Label(start)
+            Statement::Label(start),
+            Statement::Meta(Meta::StartScope),
           ]);
           new_stmt.append(&mut body);
+          new_stmt.push(Statement::Meta(Meta::EndScope));
           new_stmt.push(Statement::Label(end));
           return simplify_body(new_stmt, ts, sn+2);
         }
@@ -167,7 +179,10 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
             elsc.push(Statement::Label(end));
             let (mut stmt, n) = simplify_statement(
               Statement::If(BooleanExpr::Not(lhs), vec![Statement::If(BooleanExpr::Not(rhs), body, vec![])], vec![]), ts, sn+1);
-            stmt.append(&mut elsc);
+            elsc.insert(0, Statement::Meta(Meta::StartScope));
+            elsc.push(Statement::Meta(Meta::EndScope));
+            let (mut etmt, n) = simplify_body(elsc, ts, n);
+            stmt.append(&mut etmt);
             return (stmt, n);
           }
         }
@@ -183,6 +198,12 @@ fn simplify_statement(ast: Statement, ts: &mut Types, mut sn: usize) -> (Vec<Sta
           let (mut etmt, n) = simplify_body(elsc, ts, n);
           new_stmt.append(&mut stmt);
           new_etmt.append(&mut etmt);
+
+          new_stmt.insert(0, Statement::Meta(Meta::StartScope));
+          new_stmt.push(Statement::Meta(Meta::EndScope));
+          new_etmt.insert(0, Statement::Meta(Meta::StartScope));
+          new_etmt.push(Statement::Meta(Meta::EndScope));
+
           cond_stmt.push(Statement::If(cond, new_stmt, new_etmt));
           cond_stmt.append(&mut unlets);
           return (cond_stmt, n);

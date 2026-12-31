@@ -929,9 +929,11 @@ fn build_ast_from_if_body(mut pairs: Pairs<Rule>, ps: &mut ParseState) -> (Vec<S
       let cond = build_ast_from_boolean_expr(elseif.next().unwrap().into_inner(), ps);
       let (sbody, selsc) = build_ast_from_if_body(elseif, ps);
       elsc = vec![Statement::If(cond, sbody, selsc)];
+      break;
 
     } else if pair.as_rule() == Rule::ElseClause {
       elsc = build_ast_from_body(pair.into_inner(), ps);
+      break;
 
     } else {
       body.push(build_ast_from_statement(pair.into_inner(), ps));

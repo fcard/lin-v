@@ -385,7 +385,6 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
 
   let mut heap = HeapManager::new(HEAP_START, HEAP_END - HEAP_START);
   let mut pc = 0;
-  let mut prev_pc = 0;
   let mut break_on = -1;
   while pc < i {
     let ppc = pc;
@@ -393,14 +392,15 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
     let inst;
     if break_on == 0 {
       inst = CInstruction::BRK;
-      println!("{:?}", instructions[prev_pc]);
       break_on = -1;
     } else {
       if break_on > 0 {
+        if break_on == 1 {
+          println!("{:?}", instructions[pc]);
+        }
         break_on -= 1;
       }
       pc += 1;
-      prev_pc = pc;
       inst = instructions[ppc];
     }
     match inst {

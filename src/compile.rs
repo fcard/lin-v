@@ -2078,15 +2078,26 @@ fn lower_boolean_expr(ls: &mut LowerState, ast: BooleanExpr, label: Symbol) -> B
       let mut r0 = Register::Zero;
       let mut r1 = Register::Zero;
       if vv0.requires_register_to_load() && vv1.requires_register_to_load() {
-        ls.with2_register(&mut prefix, |r,rt1,rt2,ls| {
-          r0 = vv0.into_register(Some(rt1), r, &ls);
-          r1 = vv1.into_register(Some(rt2), r, &ls);
-        });
+        if let Some(rt1) = ls.pop_register(false) {
+          if let Some(rt2) = ls.pop_register(false) {
+            r0 = vv0.into_register(Some(rt1), &mut prefix, &ls);
+            r1 = vv1.into_register(Some(rt2), &mut prefix, &ls);
+            ls.push_register(Symbol(0), rt2); 
+            ls.push_register(Symbol(0), rt1); 
+          } else {
+            todo!();
+          }
+        } else {
+          todo!();
+        }
       } else if vv0.requires_register_to_load() || vv1.requires_register_to_load() {
-        ls.with_register(&mut prefix, |r,rt,ls| {
-          r0 = vv0.into_register(Some(rt), r, &ls);
-          r1 = vv1.into_register(Some(rt), r, &ls);
-        });
+        if let Some(rt) = ls.pop_register(false) {
+          r0 = vv0.into_register(Some(rt), &mut prefix, &ls);
+          r1 = vv1.into_register(Some(rt), &mut prefix, &ls);
+          ls.push_register(Symbol(0), rt); 
+        } else {
+          todo!();
+        }
       } else {
         r0 = vv0.into_register(None, &mut prefix, &ls);
         r1 = vv1.into_register(None, &mut prefix, &ls);
@@ -2160,15 +2171,26 @@ fn lower_negated_boolean_expr(ls: &mut LowerState, ast: BooleanExpr, label: Symb
       let mut r0 = Register::Zero;
       let mut r1 = Register::Zero;
       if vv0.requires_register_to_load() && vv1.requires_register_to_load() {
-        ls.with2_register(&mut prefix, |r,rt1,rt2,ls| {
-          r0 = vv0.into_register(Some(rt1), r, &ls);
-          r1 = vv1.into_register(Some(rt2), r, &ls);
-        });
+        if let Some(rt1) = ls.pop_register(false) {
+          if let Some(rt2) = ls.pop_register(false) {
+            r0 = vv0.into_register(Some(rt1), &mut prefix, &ls);
+            r1 = vv1.into_register(Some(rt2), &mut prefix, &ls);
+            ls.push_register(Symbol(0), rt2); 
+            ls.push_register(Symbol(0), rt1); 
+          } else {
+            todo!();
+          }
+        } else {
+          todo!();
+        }
       } else if vv0.requires_register_to_load() || vv1.requires_register_to_load() {
-        ls.with_register(&mut prefix, |r,rt,ls| {
-          r0 = vv0.into_register(Some(rt), r, &ls);
-          r1 = vv1.into_register(Some(rt), r, &ls);
-        });
+        if let Some(rt) = ls.pop_register(false) {
+          r0 = vv0.into_register(Some(rt), &mut prefix, &ls);
+          r1 = vv1.into_register(Some(rt), &mut prefix, &ls);
+          ls.push_register(Symbol(0), rt); 
+        } else {
+          todo!();
+        }
       } else {
         r0 = vv0.into_register(None, &mut prefix, &ls);
         r1 = vv1.into_register(None, &mut prefix, &ls);

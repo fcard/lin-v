@@ -192,12 +192,16 @@ impl Instruction {
   pub fn ix(gtype: GlobalType, rd: Register, rs: Register) -> Instruction {
     match gtype {
       GlobalType::Word(n) => Instruction::SLLI(rd, rs, 2),
-      GlobalType::Byte(n) => Instruction::AddI(rd, rs, 0),
-      GlobalType::String(n) => Instruction::AddI(rd, rs, 0),
+      GlobalType::Byte(0..=1) => Instruction::AddI(rd, rs, 0),
+      GlobalType::Byte(n) => Instruction::SLLI(rd, rs, 2),
+      GlobalType::String(0) => Instruction::AddI(rd, rs, 0),
+      GlobalType::String(n) => Instruction::SLLI(rd, rs, 2),
       GlobalType::Struct(name,0) => panic!("lowering failed"),
       GlobalType::Struct(name,n) => Instruction::SLLI(rd, rs, 2),
-      GlobalType::Closure(name,n) => panic!("lowering failed"),
-      GlobalType::Function(name,n) => panic!("lowering failed"),
+      GlobalType::Closure(name,0) => panic!("lowering failed"),
+      GlobalType::Closure(name,n) => Instruction::SLLI(rd, rs, 2),
+      GlobalType::Function(name,0) => panic!("lowering failed"),
+      GlobalType::Function(name,n) => Instruction::SLLI(rd, rs, 2),
       GlobalType::Unknown => panic!("lowering failed"),
     }
   }

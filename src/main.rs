@@ -38,6 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut stdlib = HashMap::new();
     stdlib.insert(String::from("graphics.lv"), String::from(include_str!("../std/graphics.lv")));
     stdlib.insert(String::from("key.lv"), String::from(include_str!("../std/key.lv")));
+    stdlib.insert(String::from("mouse.lv"), String::from(include_str!("../std/mouse.lv")));
     stdlib.insert(String::from("math.lv"), String::from(include_str!("../std/math.lv")));
      
     let mut i = 0;

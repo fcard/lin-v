@@ -213,7 +213,7 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Sy
   let (tz, rz) = channel();
   let (tu, ru) = channel();
   let handle = thread::spawn(move || interpret_sound(sounds, rz, tu));
-  interpret_inner(text, data, (), (), tz, tu, names);
+  interpret_inner(text, data, (), (), tz, ru, names);
 }
 
 #[cfg(feature = "sound")]

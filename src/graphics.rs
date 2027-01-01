@@ -7,7 +7,7 @@ use byteorder::{LittleEndian, WriteBytesExt};
 use std::time::{Duration, Instant};
 
 use winit::{
-  event::{Event, WindowEvent, KeyEvent},
+  event::{Event, WindowEvent, KeyEvent, MouseButton},
   event_loop::{ControlFlow, EventLoop, ActiveEventLoop},
   window::{Window, WindowId},
   keyboard::{PhysicalKey, KeyCode},
@@ -696,6 +696,41 @@ impl<'w> ApplicationHandler for App<'w> {
           } else {
             self.pressed_keys.remove(&i);
             gm[i] = 0;
+          }
+        }
+
+        WindowEvent::CursorMoved { position, .. } => {
+          let mut gm = self.graphics_memory.lock().unwrap();
+          gm[0x180] = position.x as i32;
+          gm[0x181] = position.y as i32;
+        }
+
+        WindowEvent::MouseInput { state: bstate, button, .. } => {
+          let mut gm = self.graphics_memory.lock().unwrap();
+          match button {
+            MouseButton::Left => {
+              if bstate.is_pressed() {
+                gm[0x186] = 1;
+                gm[0x182] = gm[0x180];
+                gm[0x183] = gm[0x181];
+                self.pressed_keys.insert(0x186);
+              } else {
+                gm[0x186] = 0;
+                self.pressed_keys.remove(&0x186);
+              }
+            }
+            MouseButton::Right => {
+              if bstate.is_pressed() {
+                gm[0x187] = 1;
+                gm[0x184] = gm[0x180];
+                gm[0x185] = gm[0x181];
+                self.pressed_keys.insert(0x187);
+              } else {
+                self.pressed_keys.remove(&0x187);
+                gm[0x187] = 0;
+              }
+            }
+            _ => {}
           }
         }
           

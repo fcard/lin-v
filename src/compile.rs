@@ -1975,9 +1975,30 @@ fn lower_body(ls: &mut LowerState, ast: Vec<Statement>) -> Instructions {
             }
           }
 
-          SystemFunction::SoundPlay => {
-            if argcount == 4 {
-              result.push(Instruction::AddI(A7, Zero, 400));
+          SystemFunction::SoundPause => {
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 402));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::SoundResume => {
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 403));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::SoundWait => {
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 404));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::SoundResumeQueue => {
+            if argcount == 2 {
+              result.push(Instruction::AddI(A7, Zero, 405));
               result.push(Instruction::ECall);
             }
           }

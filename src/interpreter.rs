@@ -184,7 +184,14 @@ enum CInstruction {
 }
 
 #[derive(Debug,Clone,Copy)]
-struct SoundAttr(usize, bool, u32, u32);
+enum SoundCmd {
+  Play(usize, bool, u32, u32),
+  Stop(usize),
+  Pause(usize),
+  Resume(usize),
+  Wait(usize),
+  ResumeQueue(usize,usize)
+}
 
 
 #[cfg(feature = "graphics")]
@@ -193,8 +200,8 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Sy
   let (ty, ry) = channel();
   let (tz, rz) = channel();
   let (tu, ru) = channel();
-  let handle1 = thread::spawn(move || interpret_inner(text, data, tx, ry, tz, tu, names));
-  let handle2 = thread::spawn(move || interpret_sound(sounds, rz, ru));
+  let handle1 = thread::spawn(move || interpret_inner(text, data, tx, ry, tz, ru, names));
+  let handle2 = thread::spawn(move || interpret_sound(sounds, rz, tu));
   if let Ok((w, h, sc, graphics_memory)) = rx.recv() {
     graphics_main(w, h, sc, graphics_memory, ty);
   }
@@ -205,51 +212,69 @@ pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Sy
 pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Symbol,String>, sounds: Vec<Vec<u8>>) {
   let (tz, rz) = channel();
   let (tu, ru) = channel();
-  let handle = thread::spawn(move || interpret_sound(sounds, rz, ru));
+  let handle = thread::spawn(move || interpret_sound(sounds, rz, tu));
   interpret_inner(text, data, (), (), tz, tu, names);
 }
 
 #[cfg(feature = "sound")]
-fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundAttr>, ru: Receiver<usize>) {
+fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundCmd>, tu: Sender<()>) {
   let mut stop_signals_r = Vec::new();
   for i in 0..sounds.len() {
     stop_signals_r.push(None::<Player>);
   }
   let stop_signals = Arc::new(Mutex::new(stop_signals_r));
   let ss = Arc::clone(&stop_signals);
-  let handle = thread::spawn(move || {
-    loop {
-      if let Ok(stop) = ru.recv() {
-        let mut ssm = ss.lock().unwrap();
-        if let Some(mut p) = ssm.remove(stop) {
-          p.stop();
-          ssm.insert(stop, None);
-        }
-      } else {
-        break;
-      }
-    }
-  });
   let mut handle = rodio::DeviceSinkBuilder::open_default_sink().expect("open default audio stream");
   handle.log_on_drop(false);
-  loop {
-    if let Ok(SoundAttr(sound_id,loops,start,end)) = rz.recv() {
-      let sound = Cursor::new(sounds[sound_id].clone());
-      let source0 = Decoder::try_from(sound).unwrap();
-      let source1 = source0.skip_duration(Duration::from_millis(start as u64));
-      let source  = source1.take_duration(Duration::from_millis(end as u64));
-      let player = rodio::Player::connect_new(&handle.mixer());
-      if loops {
-        player.append(source.repeat_infinite());
+
+  macro_rules! sound_cmd {
+    ($sound_id: ident, .$($t: tt)*) => {{
+      let mut ssm = ss.lock().unwrap();
+      if let Some(mut p) = ssm.remove($sound_id) {
+        p.$($t)*;
+        if p.empty() {
+          ssm.insert($sound_id, None);
+        } else {
+          ssm.insert($sound_id, Some(p));
+        }
       } else {
-        player.append(source);
+        ssm.insert($sound_id, None);
       }
-      player.detach();
-      //let mut ssm = stop_signals.lock().unwrap();
-      //if let Some(mut p) = ssm.remove(sound_id) {
-       // p.detach();
-      //}
-      //ssm.insert(sound_id, Some(player));
+    }};
+  }
+
+  loop {
+    if let Ok(cmd) = rz.recv() {
+      match cmd {
+        SoundCmd::Play(sound_id,loops,start,end) => {
+          let sound = Cursor::new(sounds[sound_id].clone());
+          let source0 = Decoder::try_from(sound).unwrap();
+          let source1 = source0.skip_duration(Duration::from_millis(start as u64));
+          let source  = source1.take_duration(Duration::from_millis(end as u64));
+          let player = rodio::Player::connect_new(&handle.mixer());
+          if loops {
+            player.append(source.repeat_infinite());
+          } else {
+            player.append(source);
+          }
+          let mut ssm = stop_signals.lock().unwrap();
+          if let Some(mut p) = ssm.remove(sound_id) {
+            p.stop();
+          }
+          ssm.insert(sound_id, Some(player));
+        }
+        SoundCmd::Stop(sound_id)   => sound_cmd!(sound_id, .stop()),
+        SoundCmd::Pause(sound_id)  => sound_cmd!(sound_id, .pause()),
+        SoundCmd::Resume(sound_id) => sound_cmd!(sound_id, .play()),
+        SoundCmd::Wait(sound_id)   => {
+          sound_cmd!(sound_id, .sleep_until_end());
+          tu.send(());
+        }
+        SoundCmd::ResumeQueue(s1, s2) => {
+          sound_cmd!(s2, .sleep_until_end());
+          sound_cmd!(s1, .play());
+        }
+      }
     } else {
       break;
     }
@@ -257,9 +282,9 @@ fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundAttr>, ru: Receiver<u
 }
 
 #[cfg(not(feature = "sound"))]
-fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundAttr>, ru: Receiver<usize>) {}
+fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundCmd>, tu: Sender<()>) {}
 
-fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry: ReceiverQ, tz: Sender<SoundAttr>, tu: Sender<usize>, names: HashMap<Symbol,String>) {
+fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry: ReceiverQ, tz: Sender<SoundCmd>, ru: Receiver<()>, names: HashMap<Symbol,String>) {
   const INSTRUCTION_START: usize = 16777216;
   const MASK: [i32; 4] = [0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000u32 as i32];
   const SHIFT: [i32; 4] = [0, 8, 16, 24];
@@ -642,12 +667,34 @@ fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry
             let loops = registers[11] != 0;
             let start = registers[12] as u32;
             let end = registers[13] as u32;
-            tz.send(SoundAttr(sound_id, loops, start, end));
+            tz.send(SoundCmd::Play(sound_id, loops, start, end));
           }
 
           401 => {
             let sound_id = registers[10] as usize;
-            tu.send(sound_id);
+            tz.send(SoundCmd::Stop(sound_id));
+          }
+
+          402 => {
+            let sound_id = registers[10] as usize;
+            tz.send(SoundCmd::Pause(sound_id));
+          }
+
+          403 => {
+            let sound_id = registers[10] as usize;
+            tz.send(SoundCmd::Resume(sound_id));
+          }
+
+          404 => {
+            let sound_id = registers[10] as usize;
+            tz.send(SoundCmd::Wait(sound_id));
+            ru.recv().expect("Could not wait for sound");
+          }
+
+          405 => {
+            let sound_id1 = registers[10] as usize;
+            let sound_id2 = registers[11] as usize;
+            tz.send(SoundCmd::ResumeQueue(sound_id1, sound_id2));
           }
 
           #[cfg(feature = "graphics")]

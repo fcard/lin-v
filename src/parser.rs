@@ -542,7 +542,11 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         "image:show" => SystemFunction::ImageShow,
         "sound:include" => SystemFunction::SoundInclude,
         "sound:play" => SystemFunction::SoundPlay,
+        "sound:resume" => SystemFunction::SoundResume,
+        "sound:resume:queue" => SystemFunction::SoundResumeQueue,
+        "sound:pause" => SystemFunction::SoundPause,
         "sound:stop" => SystemFunction::SoundStop,
+        "sound:wait" => SystemFunction::SoundWait,
         "exit" => SystemFunction::Exit,
         n => panic!("invalid system function name: @{}", n)
       };

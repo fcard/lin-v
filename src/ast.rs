@@ -170,7 +170,11 @@ pub enum SystemFunction {
   ImageShow,
   SoundInclude,
   SoundPlay,
+  SoundResume,
+  SoundResumeQueue,
+  SoundPause,
   SoundStop,
+  SoundWait,
   Exit,
   Malloc,
 }

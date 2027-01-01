@@ -1955,7 +1955,7 @@ fn lower_body(ls: &mut LowerState, ast: Vec<Statement>) -> Instructions {
           SystemFunction::SoundPlay => {
             if argcount > 0 {
               if argcount < 2 {
-                result.push(Instruction::AddI(A1, Zero, 1));
+                result.push(Instruction::AddI(A1, Zero, 0));
               }
               if argcount < 3 {
                 result.push(Instruction::AddI(A2, Zero, 0));

@@ -3,7 +3,7 @@ use crate::ast::Symbol;
 use std::collections::{HashMap, BinaryHeap};
 use std::time::{Duration, Instant};
 use std::thread::{self, sleep};
-use std::io::{BufRead, Cursor};
+use std::io::{BufRead, BufReader, Cursor};
 
 #[cfg(feature = "sound")]
 use rodio::{Decoder, MixerDeviceSink, Player, source::{SineWave, Source}};
@@ -230,7 +230,8 @@ fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundAttr>, ru: Receiver<u
       }
     }
   });
-  let handle = rodio::DeviceSinkBuilder::open_default_sink().expect("open default audio stream");
+  let mut handle = rodio::DeviceSinkBuilder::open_default_sink().expect("open default audio stream");
+  handle.log_on_drop(false);
   loop {
     if let Ok(SoundAttr(sound_id,loops,start,end)) = rz.recv() {
       let sound = Cursor::new(sounds[sound_id].clone());
@@ -239,15 +240,16 @@ fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundAttr>, ru: Receiver<u
       let source  = source1.take_duration(Duration::from_millis(end as u64));
       let player = rodio::Player::connect_new(&handle.mixer());
       if loops {
-        player.append(source);
-      } else {
         player.append(source.repeat_infinite());
+      } else {
+        player.append(source);
       }
-      let mut ssm = stop_signals.lock().unwrap();
-      if let Some(mut p) = ssm.remove(sound_id) {
-        p.stop();
-      }
-      ssm.insert(sound_id, Some(player));
+      player.detach();
+      //let mut ssm = stop_signals.lock().unwrap();
+      //if let Some(mut p) = ssm.remove(sound_id) {
+       // p.detach();
+      //}
+      //ssm.insert(sound_id, Some(player));
     } else {
       break;
     }

@@ -308,10 +308,16 @@ fn find_saved_in_body(ast: &Vec<Statement>, saved: &mut SavedMap, depth: usize) 
         }
       }
       Statement::System(name, params) => {
+        let minargs = match name {
+          SystemFunction::WindowNew => 3,
+          SystemFunction::SoundPlay => 4,
+          _ => 0,
+        };
+
         for param in params {
           find_saved_in_param(param, saved);
         }
-        for i in 0..params.len().min(saved.args.len()) {
+        for i in 0..params.len().max(minargs).min(saved.args.len()) {
           let arg = saved.args[i];
           for since in saved.labels.values_mut() {
             since.insert(arg);
@@ -420,7 +426,7 @@ fn find_saved_in_expr(expr: &Expr, saved: &mut SavedMap) {
     }
     Expr::Ret(n) => {
       if *n < saved.args.len() {
-        find_saved_in_expr(&Expr::Loc(SymLoc(saved.args[*n], GlobalType::Unknown, 0)), saved);
+        find_saved_in_param(&Expr::Loc(SymLoc(saved.args[*n], GlobalType::Unknown, 0)), saved);
       }
     }
     Expr::LocIndex(SymLoc(p,_,_), SimpleIndex::Loc(SymLoc(i,_,_))) => {

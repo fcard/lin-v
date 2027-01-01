@@ -563,7 +563,7 @@ impl LowerState {
 
 pub fn compile(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> String {
   let mut result = Vec::new();
-  let (data, text, main, _) = lower(src, path, stdlib, opt);
+  let (data, text, main, _, _) = lower(src, path, stdlib, opt);
   if !data.is_empty() {
     result.push(String::from(".data"));
   }
@@ -740,7 +740,7 @@ fn compile_reg(reg: Register) -> &'static str {
   }
 }
 
-pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> (Vec<Directive>, Vec<Instruction>, Symbol, HashMap<Symbol,String>) {
+pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts) -> (Vec<Directive>, Vec<Instruction>, Symbol, HashMap<Symbol,String>, Vec<Vec<u8>>) {
   use Register::*;
   let (mut ast, symbol_map) = parse(src, absolute(path).unwrap(), stdlib, opt).unwrap(); 
   find_struct_sizes(&mut ast);
@@ -878,7 +878,7 @@ pub fn lower(src: &str, path: &str, stdlib: &HashMap<String, String>, opt: &Opts
     instructions.push(Instruction::JALR(Zero, RA, 0));
   }
 
-  return (data_res, instructions.into_iter().collect(), Symbol(*main), names);
+  return (data_res, instructions.into_iter().collect(), Symbol(*main), names, ast.sounds);
 }
 
 fn lower_body(ls: &mut LowerState, ast: Vec<Statement>) -> Instructions {
@@ -1913,11 +1913,13 @@ fn lower_body(ls: &mut LowerState, ast: Vec<Statement>) -> Instructions {
           }
 
           SystemFunction::WindowNew => {
-            if argcount < 3 {
-              result.push(Instruction::AddI(A2, Zero, 1000));
+            if argcount >= 2 {
+              if argcount < 3 {
+                result.push(Instruction::AddI(A2, Zero, 1000));
+              }
+              result.push(Instruction::AddI(A7, Zero, 128));
+              result.push(Instruction::ECall);
             }
-            result.push(Instruction::AddI(A7, Zero, 128));
-            result.push(Instruction::ECall);
           }
 
           SystemFunction::WindowClose => {
@@ -1944,6 +1946,38 @@ fn lower_body(ls: &mut LowerState, ast: Vec<Statement>) -> Instructions {
           SystemFunction::ImageShow => {
             if argcount == 4 {
               result.push(Instruction::AddI(A7, Zero, 132));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::SoundInclude => {}
+
+          SystemFunction::SoundPlay => {
+            if argcount > 0 {
+              if argcount < 2 {
+                result.push(Instruction::AddI(A1, Zero, 1));
+              }
+              if argcount < 3 {
+                result.push(Instruction::AddI(A2, Zero, 0));
+              }
+              if argcount < 4 {
+                result.push(Instruction::AddI(A3, Zero, -1));
+              }
+              result.push(Instruction::AddI(A7, Zero, 400));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::SoundStop => {
+            if argcount == 1 {
+              result.push(Instruction::AddI(A7, Zero, 401));
+              result.push(Instruction::ECall);
+            }
+          }
+
+          SystemFunction::SoundPlay => {
+            if argcount == 4 {
+              result.push(Instruction::AddI(A7, Zero, 400));
               result.push(Instruction::ECall);
             }
           }

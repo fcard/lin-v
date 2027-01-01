@@ -14,6 +14,7 @@ function main
   @window:new(400, 400, 2000)
   @image:include(bg, "space_jam_dvd.png")
   @image:include(icon, "icon32.png")
+  @sound:include(jump, "jump.ogg")
 
   @image:load(bg, -440, -160, 0)
   @image:load(icon, x >> R, y >> R, 1)
@@ -23,6 +24,7 @@ function main
     @image:clear(icon, x >> R, y >> R, 1)
 
     if (*KEY:SPACE > 0) && ((speed:y == 0) && (y == (368 <<  R)))
+      @sound:play(jump)
       speed:y = -24
     elseif (y < (368 << R)) && (speed:y < 24)
       speed:y += 1

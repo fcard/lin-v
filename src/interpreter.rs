@@ -1,12 +1,16 @@
 use crate::machine_ast::*;
 use crate::ast::Symbol;
 use std::collections::{HashMap, BinaryHeap};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use std::thread::{self, sleep};
-use std::io::BufRead;
+use std::io::{BufRead, Cursor};
+
+#[cfg(feature = "sound")]
+use rodio::{Decoder, MixerDeviceSink, Player, source::{SineWave, Source}};
 
 #[cfg(feature = "graphics")]
 use pollster::FutureExt;
+
 
 #[cfg(feature = "graphics")]
 use std::sync::{Arc, Mutex, mpsc::{channel, Sender, Receiver}};
@@ -179,24 +183,81 @@ enum CInstruction {
   BRK,
 }
 
+#[derive(Debug,Clone,Copy)]
+struct SoundAttr(usize, bool, u32, u32);
+
 
 #[cfg(feature = "graphics")]
-pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Symbol,String>) {
+pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Symbol,String>, sounds: Vec<Vec<u8>>) {
   let (tx, rx) = channel();
   let (ty, ry) = channel();
-  let handle = thread::spawn(|| interpret_inner(text, data, tx, ry, names));
+  let (tz, rz) = channel();
+  let (tu, ru) = channel();
+  let handle1 = thread::spawn(move || interpret_inner(text, data, tx, ry, tz, tu, names));
+  let handle2 = thread::spawn(move || interpret_sound(sounds, rz, ru));
   if let Ok((w, h, sc, graphics_memory)) = rx.recv() {
     graphics_main(w, h, sc, graphics_memory, ty);
   }
-  handle.join();
+  handle1.join();
 }
 
 #[cfg(not(feature = "graphics"))]
-pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Symbol,String>) {
-  interpret_inner(text, data, (), (), names);
+pub fn interpret(text: Vec<Instruction>, data: Vec<Directive>, names: HashMap<Symbol,String>, sounds: Vec<Vec<u8>>) {
+  let (tz, rz) = channel();
+  let (tu, ru) = channel();
+  let handle = thread::spawn(move || interpret_sound(sounds, rz, ru));
+  interpret_inner(text, data, (), (), tz, tu, names);
 }
 
-pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry: ReceiverQ, names: HashMap<Symbol,String>) {
+#[cfg(feature = "sound")]
+fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundAttr>, ru: Receiver<usize>) {
+  let mut stop_signals_r = Vec::new();
+  for i in 0..sounds.len() {
+    stop_signals_r.push(None::<Player>);
+  }
+  let stop_signals = Arc::new(Mutex::new(stop_signals_r));
+  let ss = Arc::clone(&stop_signals);
+  let handle = thread::spawn(move || {
+    loop {
+      if let Ok(stop) = ru.recv() {
+        let mut ssm = ss.lock().unwrap();
+        if let Some(mut p) = ssm.remove(stop) {
+          p.stop();
+          ssm.insert(stop, None);
+        }
+      } else {
+        break;
+      }
+    }
+  });
+  let handle = rodio::DeviceSinkBuilder::open_default_sink().expect("open default audio stream");
+  loop {
+    if let Ok(SoundAttr(sound_id,loops,start,end)) = rz.recv() {
+      let sound = Cursor::new(sounds[sound_id].clone());
+      let source0 = Decoder::try_from(sound).unwrap();
+      let source1 = source0.skip_duration(Duration::from_millis(start as u64));
+      let source  = source1.take_duration(Duration::from_millis(end as u64));
+      let player = rodio::Player::connect_new(&handle.mixer());
+      if loops {
+        player.append(source);
+      } else {
+        player.append(source.repeat_infinite());
+      }
+      let mut ssm = stop_signals.lock().unwrap();
+      if let Some(mut p) = ssm.remove(sound_id) {
+        p.stop();
+      }
+      ssm.insert(sound_id, Some(player));
+    } else {
+      break;
+    }
+  }
+}
+
+#[cfg(not(feature = "sound"))]
+fn interpret_sound(sounds: Vec<Vec<u8>>, rz: Receiver<SoundAttr>, ru: Receiver<usize>) {}
+
+fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP, ry: ReceiverQ, tz: Sender<SoundAttr>, tu: Sender<usize>, names: HashMap<Symbol,String>) {
   const INSTRUCTION_START: usize = 16777216;
   const MASK: [i32; 4] = [0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000u32 as i32];
   const SHIFT: [i32; 4] = [0, 8, 16, 24];
@@ -572,6 +633,19 @@ pub fn interpret_inner(text: Vec<Instruction>, data: Vec<Directive>, tx: SenderP
           301 => {
             let address = registers[10];
             heap.free(address);
+          }
+
+          400 => {
+            let sound_id = registers[10] as usize;
+            let loops = registers[11] != 0;
+            let start = registers[12] as u32;
+            let end = registers[13] as u32;
+            tz.send(SoundAttr(sound_id, loops, start, end));
+          }
+
+          401 => {
+            let sound_id = registers[10] as usize;
+            tu.send(sound_id);
           }
 
           #[cfg(feature = "graphics")]

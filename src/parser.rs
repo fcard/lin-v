@@ -34,6 +34,7 @@ struct ParseState {
   closures: HashMap<Symbol,ClosureDef>,
   string_literals: Vec<(String, Symbol)>,
   images: Vec<(Vec<u32>,Symbol)>,
+  sounds: Vec<(Vec<u8>,Symbol)>,
   current_path: PathBuf,
 }
 
@@ -44,9 +45,10 @@ pub fn parse(src: &str, mut path: PathBuf, stdlib: &HashMap<String, String>, opt
   let mut closures = HashMap::new();
   let mut string_literals = Vec::new();
   let mut images = Vec::new();
+  let mut sounds = Vec::new();
 
-  let mut parse_state = ParseState { symbol_map, define_map, closures, string_literals, images, current_path: cpath };
-  let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new(), nargs: Symbol(0) };
+  let mut parse_state = ParseState { symbol_map, define_map, closures, string_literals, images, sounds, current_path: cpath };
+  let mut top = Top { text: Vec::new(), data: Vec::new(), consts: Vec::new(), structs: HashMap::new(), sounds: Vec::new(), nargs: Symbol(0) };
   parse_file(src, &mut top, &mut parse_state, stdlib);
   top.nargs = get_symbol(String::from("@nargs"), &mut parse_state);
 
@@ -56,6 +58,16 @@ pub fn parse(src: &str, mut path: PathBuf, stdlib: &HashMap<String, String>, opt
       gtype: GlobalType::Word(1),
       value: GlobalValue::Word(image_data.into_iter().map(|x| Word::Unsigned(x)).collect()),
     });
+  }
+
+  for (sound_data, sym) in parse_state.sounds.clone() {
+    let n = top.sounds.len();
+    top.data.push(GlobalDef {
+      name: sym,
+      gtype: GlobalType::Word(0),
+      value: GlobalValue::Word(vec![Word::Unsigned(n as u32)]),
+    });
+    top.sounds.push(sound_data);
   }
 
   for (strlit, sym) in parse_state.string_literals.clone() {
@@ -528,10 +540,23 @@ fn build_ast_from_statement(mut pair: Pairs<Rule>, ps: &mut ParseState) -> State
         "image:include" => SystemFunction::ImageInclude,
         "image:clear" => SystemFunction::ImageClear,
         "image:show" => SystemFunction::ImageShow,
+        "sound:include" => SystemFunction::SoundInclude,
+        "sound:play" => SystemFunction::SoundPlay,
+        "sound:stop" => SystemFunction::SoundStop,
         "exit" => SystemFunction::Exit,
         n => panic!("invalid system function name: @{}", n)
       };
-      if sname == SystemFunction::ImageInclude {
+      if sname == SystemFunction::SoundInclude {
+        let name = get_symbol(stmt.next().unwrap().as_str().to_string(), ps);
+        let path = build_ast_from_string(stmt.next().unwrap().into_inner().next().unwrap().into_inner());
+
+        let mut bytes = vec![];
+        let mut file = File::open(Path::join(&ps.current_path, &PathBuf::from(&path))).unwrap();
+        file.read_to_end(&mut bytes);
+        ps.sounds.push((bytes, name));
+        return Statement::System(sname, Vec::new());
+
+      } else if sname == SystemFunction::ImageInclude {
         let name = get_symbol(stmt.next().unwrap().as_str().to_string(), ps);
         let path = build_ast_from_string(stmt.next().unwrap().into_inner().next().unwrap().into_inner());
 

@@ -16,6 +16,7 @@ pub struct Top {
   pub data: Vec<GlobalDef>,
   pub consts: Vec<ConstDef>,
   pub structs: HashMap<Symbol, StructDef>,
+  pub sounds: Vec<Vec<u8>>,
   pub nargs: Symbol,
 }
 
@@ -167,6 +168,9 @@ pub enum SystemFunction {
   ImageInclude,
   ImageClear,
   ImageShow,
+  SoundInclude,
+  SoundPlay,
+  SoundStop,
   Exit,
   Malloc,
 }

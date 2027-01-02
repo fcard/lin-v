@@ -1069,7 +1069,13 @@ fn update_types(k: &Vec<Statement>, ts: &mut Types) {
 
 fn find_func_type(ot: Type, ast: &Expr, ts: &mut Types) -> Type {
   let t = match ot.global_type() {
-    GlobalType::Unknown | GlobalType::Closure(Symbol(0), _) | GlobalType::Function(Symbol(0), _) => find_expr_type(ast, &ts.ts),
+    GlobalType::Unknown | GlobalType::Closure(Symbol(0), _) | GlobalType::Function(Symbol(0), _) =>
+       match find_expr_type(ast, &ts.ts) {
+          GlobalType::Unknown | GlobalType::Closure(Symbol(0), _) | GlobalType::Function(Symbol(0), _) => ot.global_type(),
+          f @ (GlobalType::Closure(_, _) | GlobalType::Function(_, _)) => f,
+          _ => ot.global_type(),
+         
+       }
     _ => ot.global_type(),
   };
   let tt = match ot {
